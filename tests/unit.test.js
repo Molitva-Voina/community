@@ -1,0 +1,286 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { canonicalUserPair, canTransitionSupport } = require('../src/domain/rules');
+const { hasPermission } = require('../src/middleware/auth');
+const { toJsonSafe } = require('../src/utils/json');
+const { page, result, decodeCursor } = require('../src/utils/pagination');
+const v = require('../src/utils/validation');
+const { TARGET_COLUMN } = require('../src/services/moderation-service');
+const policy = require('../src/services/public-content-policy');
+const rateLimit = require('../src/middleware/rate-limit');
+const { validateClaims, requireActiveUser } = require('../src/middleware/auth');
+const settings = require('../src/config/settings');
+const { eventHash } = require('../src/services/identity-events-service');
+const { bearerToken } = require('../src/middleware/identity-callback-auth');
+const { assertSafePayload, envelope } = require('../src/integrations/event-publisher');
+const { parseEnvelope } = require('../src/integrations/identity-event-consumer');
+const { detectMime, uploadInput } = require('../src/services/attachments-service');
+
+test('canonical direct pair is independent of user order', () => {
+  assert.deepEqual(canonicalUserPair(9n, 2n), { userLowId: 2n, userHighId: 9n });
+  assert.deepEqual(canonicalUserPair(2n, 9n), { userLowId: 2n, userHighId: 9n });
+  assert.equal(canonicalUserPair(2n, 2n), null);
+});
+
+test('support transition matrix follows the specification', () => {
+  assert.equal(canTransitionSupport('OPEN', 'IN_PROGRESS'), true);
+  assert.equal(canTransitionSupport('OPEN', 'CLOSED'), false);
+  assert.equal(canTransitionSupport('CLOSED', 'OPEN'), true);
+  assert.equal(canTransitionSupport('RESOLVED', 'WAITING_USER'), false);
+});
+
+test('permission matrix requires active status and never trusts a role name', () => {
+  const auth = (roles, permissions, accountStatus = 'ACTIVE') => ({
+    roles: new Set(roles),
+    permissions: new Set(permissions),
+    accountStatus,
+  });
+  assert.equal(hasPermission(auth([], ['community.groups.read']), 'community.groups.read'), true);
+  assert.equal(hasPermission(auth([], ['*']), 'anything'), true);
+  assert.equal(hasPermission(auth(['admin'], []), 'anything'), false);
+  assert.equal(hasPermission(auth([], ['*'], 'BLOCKED'), 'anything'), false);
+  assert.equal(hasPermission(auth(['user'], []), 'community.groups.read'), false);
+});
+
+test('access claims require account status and fixed token field formats', () => {
+  const now = Math.floor(Date.now() / 1000);
+  assert.doesNotThrow(() => validateClaims({ sub: '42', exp: now + 60, status: 'ACTIVE', sid: 'session-42', sv: 1 }));
+  assert.throws(
+    () => validateClaims({ sub: '42', exp: now + 60 }),
+    (error) => error.code === 'AUTH_INVALID',
+  );
+  assert.throws(
+    () => validateClaims({ sub: '42', exp: now + 60, status: 'ACTIVE', sv: -1 }),
+    (error) => error.code === 'AUTH_INVALID',
+  );
+});
+
+test('protected middleware rejects non-active account before resource access', async () => {
+  const error = await new Promise((resolve) => requireActiveUser({ auth: { accountStatus: 'BLOCKED' } }, {}, resolve));
+  assert.equal(error.statusCode, 403);
+  assert.equal(error.code, 'USER_NOT_ACTIVE');
+});
+
+test('guest visibility is centralized and inactive users receive guest scope', () => {
+  assert.deepEqual(policy.groupVisibilityWhere(null), policy.PUBLIC_GROUP_WHERE);
+  assert.deepEqual(
+    policy.groupVisibilityWhere({ actorUserId: 7n, accountStatus: 'BLOCKED', permissions: new Set(['*']) }),
+    policy.PUBLIC_GROUP_WHERE,
+  );
+  assert.deepEqual(policy.publicPostWhere(null).group, policy.PUBLIC_GROUP_WHERE);
+  assert.equal(policy.publicCommentWhere(8n, null).post.group.status, 'ACTIVE');
+});
+
+test('public DTO mappers expose exact allowlisted keys recursively', () => {
+  const date = new Date('2026-01-01T00:00:00.000Z');
+  const mapped = policy.mapPost({
+    id: 1n,
+    groupId: 2n,
+    authorUserId: 3n,
+    title: 'T',
+    body: 'B',
+    createdAt: date,
+    updatedAt: date,
+    editedAt: null,
+    statusReason: 'secret',
+    group: { id: 2n, name: 'G', statusReason: 'secret' },
+    _count: { comments: 1 },
+    attachments: [
+      {
+        id: 4n,
+        originalName: 'a.jpg',
+        mimeType: 'image/jpeg',
+        sizeBytes: 5n,
+        sortOrder: 0,
+        storageKey: 'secret',
+        checksumSha256: 'secret',
+      },
+    ],
+  });
+  assert.deepEqual(
+    Object.keys(mapped).sort(),
+    [
+      'attachments',
+      'author',
+      'body',
+      'commentCount',
+      'createdAt',
+      'editedAt',
+      'group',
+      'id',
+      'title',
+      'updatedAt',
+    ].sort(),
+  );
+  assert.deepEqual(
+    Object.keys(mapped.attachments[0]).sort(),
+    ['id', 'mimeType', 'originalName', 'sizeBytes', 'sortOrder', 'url'].sort(),
+  );
+  assert.equal(
+    JSON.stringify(mapped, (_key, value) => (typeof value === 'bigint' ? String(value) : value)).includes('secret'),
+    false,
+  );
+});
+
+test('rate limit classifies only anonymous public reads and search separately', () => {
+  assert.equal(rateLimit.classify({ method: 'GET', path: '/feed', auth: null, query: {} }), 'public-read');
+  assert.equal(rateLimit.classify({ method: 'GET', path: '/groups', auth: null, query: { q: 'молитва' } }), 'search');
+  assert.equal(rateLimit.classify({ method: 'GET', path: '/groups/1/members', auth: null, query: {} }), null);
+  assert.equal(
+    rateLimit.classify({ method: 'GET', path: '/feed', auth: { accountStatus: 'ACTIVE' }, query: {} }),
+    null,
+  );
+  assert.equal(rateLimit.classify({ method: 'POST', path: '/groups', auth: null, query: {} }), null);
+  assert.equal(
+    rateLimit.classify({ method: 'POST', path: '/groups', auth: { accountStatus: 'ACTIVE' }, query: {} }),
+    'write',
+  );
+});
+
+test('guest read limiter returns 429 with Retry-After', async () => {
+  const previous = { backend: settings.rateLimit.backend, max: settings.rateLimit.maxPublicReads };
+  settings.rateLimit.backend = 'memory';
+  settings.rateLimit.maxPublicReads = 1;
+  const req = { method: 'GET', path: '/feed', auth: null, query: {}, ip: '192.0.2.77', socket: {} };
+  const headers = {};
+  const res = {
+    set: (name, value) => {
+      headers[name] = value;
+    },
+  };
+  const invoke = () => new Promise((resolve) => rateLimit(req, res, (error) => resolve(error)));
+  try {
+    assert.equal(await invoke(), undefined);
+    const error = await invoke();
+    assert.equal(error.statusCode, 429);
+    assert.ok(Number(headers['Retry-After']) >= 1);
+  } finally {
+    settings.rateLimit.backend = previous.backend;
+    settings.rateLimit.maxPublicReads = previous.max;
+  }
+});
+
+test('Identity event hash is stable and covers versioned envelope fields', () => {
+  const base = {
+    eventId: '550e8400-e29b-41d4-a716-446655440000',
+    type: 'user.blocked',
+    userId: 42n,
+    version: 17n,
+    occurredAt: new Date('2026-09-05T10:00:00.000Z'),
+  };
+  assert.equal(eventHash(base), eventHash({ ...base }));
+  assert.notEqual(eventHash(base), eventHash({ ...base, version: 18n }));
+  assert.notEqual(eventHash(base), eventHash({ ...base, type: 'user.deleted' }));
+});
+
+test('Identity callback accepts only a single strict Bearer credential', () => {
+  const req = (authorization) => ({ get: (name) => (name === 'authorization' ? authorization : undefined) });
+  assert.equal(bearerToken(req('Bearer header.payload.signature')), 'header.payload.signature');
+  assert.equal(bearerToken(req('bearer header.payload.signature')), 'header.payload.signature');
+  assert.equal(bearerToken(req('Basic token')), null);
+  assert.equal(bearerToken(req('Bearer one two')), null);
+  assert.equal(bearerToken(req(undefined)), null);
+});
+
+test('BigInt is serialized as a JSON string and hashes are hidden', () => {
+  assert.deepEqual(toJsonSafe({ id: 12n, tokenHash: 'secret' }), { id: '12' });
+});
+
+test('pagination validates limits and round-trips its cursor', () => {
+  assert.equal(page({}).limit, 20);
+  assert.throws(
+    () => page({ limit: '101' }),
+    (error) => error.code === 'LIMIT_INVALID',
+  );
+  const rows = [
+    { id: 3n, createdAt: new Date('2026-01-01') },
+    { id: 2n, createdAt: new Date('2026-01-01') },
+  ];
+  const value = result(rows, 1);
+  assert.equal(value.items.length, 1);
+  assert.equal(decodeCursor(value.nextCursor).id, 3n);
+});
+
+test('validation enforces IDs, enums, text lengths and service fields', () => {
+  assert.equal(v.id('123'), 123n);
+  assert.throws(
+    () => v.id('0'),
+    (error) => error.code === 'VALIDATION_FAILED',
+  );
+  assert.throws(
+    () => v.string(' ', 'name', { min: 1, max: 100 }),
+    (error) => error.statusCode === 422,
+  );
+  assert.throws(
+    () => v.enumValue('WRONG', 'type', ['PUBLIC']),
+    (error) => error.statusCode === 422,
+  );
+  assert.throws(
+    () => v.object({ actorUserId: '7' }),
+    (error) => error.statusCode === 422,
+  );
+  assert.equal(v.checksum('a'.repeat(64)), 'a'.repeat(64));
+});
+
+test('report targets map to exactly one storage column', () => {
+  assert.deepEqual(TARGET_COLUMN, {
+    GROUP: 'groupId',
+    POST: 'postId',
+    COMMENT: 'commentId',
+    MESSAGE: 'messageId',
+    USER: 'reportedUserId',
+  });
+});
+
+test('upload contract rejects client-selected keys and sniffs actual file type', () => {
+  assert.throws(
+    () =>
+      uploadInput(
+        {
+          originalName: 'photo.png',
+          mimeType: 'image/png',
+          sizeBytes: 8,
+          checksumSha256: 'a'.repeat(64),
+          storageKey: 'foreign-bucket/object',
+        },
+        'post-attachment',
+      ),
+    (error) => error.code === 'CLIENT_STORAGE_LOCATION_FORBIDDEN',
+  );
+  assert.equal(detectMime(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), 'image/png');
+  assert.equal(detectMime(Buffer.from('plain text', 'utf8')), 'text/plain');
+});
+
+test('Community event envelope is versioned and rejects private payload fields', () => {
+  const value = envelope({
+    eventId: '550e8400-e29b-41d4-a716-446655440000',
+    eventType: 'community.post.published.v1',
+    payload: { postId: '7', groupId: '3' },
+    createdAt: new Date('2026-09-08T00:00:00.000Z'),
+    correlationId: 'request-id',
+    causationId: null,
+  });
+  assert.equal(value.eventType, 'community.post.published');
+  assert.equal(value.eventVersion, 1);
+  assert.throws(() => assertSafePayload({ messageText: 'private' }), /Unsafe event payload field/);
+  assert.throws(() => assertSafePayload({ uploadUrl: 'https://signed.invalid' }), /Unsafe event payload field/);
+});
+
+test('Identity RabbitMQ envelope maps only the allowlisted v1 routing key', () => {
+  const content = Buffer.from(
+    JSON.stringify({
+      eventId: '550e8400-e29b-41d4-a716-446655440000',
+      eventType: 'identity.account.blocked',
+      eventVersion: 1,
+      occurredAt: '2026-09-08T00:00:00.000Z',
+      producer: 'identity',
+      correlationId: 'request-id',
+      causationId: null,
+      payload: { userId: '42', status: 'BLOCKED', authorizationVersion: '8' },
+    }),
+  );
+  const event = parseEnvelope(content, 'identity.account.blocked.v1');
+  assert.equal(event.type, 'user.blocked');
+  assert.equal(event.userId, 42n);
+  assert.throws(() => parseEnvelope(content, 'identity.account.deleted.v1'), /routing key/);
+});

@@ -1,0 +1,31 @@
+model StoredObject {
+  id              BigInt    @id @default(autoincrement()) @db.BigInt
+  uploadSessionId String    @unique @map("upload_session_id") @db.Uuid
+  objectKey       String    @unique @map("object_key") @db.VarChar(700)
+  ownerUserId     BigInt    @map("owner_user_id") @db.BigInt
+  category        String    @db.VarChar(50)
+  resourceType    String    @map("resource_type") @db.VarChar(30)
+  resourceId      BigInt    @map("resource_id") @db.BigInt
+  originalName    String    @map("original_name") @db.VarChar(255)
+  mimeType        String    @map("mime_type") @db.VarChar(150)
+  sizeBytes       BigInt    @map("size_bytes") @db.BigInt
+  checksumSha256  String    @map("checksum_sha256") @db.Char(64)
+  status          String    @default("AVAILABLE") @db.VarChar(20)
+  scanStatus      String    @default("CLEAN") @map("scan_status") @db.VarChar(20)
+  attachedAt      DateTime  @default(now()) @map("attached_at") @db.Timestamptz(6)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  uploadSession     UploadSession      @relation(fields: [uploadSessionId], references: [id], onDelete: Restrict, map: "fk_community_stored_objects_upload_session")
+  postAttachment    PostAttachment?
+  messageAttachment MessageAttachment?
+  groupAvatar       Group?             @relation("CommunityGroupAvatar")
+  groupCover        Group?             @relation("CommunityGroupCover")
+  cleanupJob        StorageCleanupJob?
+
+  @@index([ownerUserId, status, createdAt], map: "idx_community_stored_objects_owner")
+  @@index([resourceType, resourceId, status], map: "idx_community_stored_objects_resource")
+  @@map("stored_objects")
+  @@schema("community")
+}

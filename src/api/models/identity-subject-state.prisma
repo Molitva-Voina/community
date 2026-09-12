@@ -1,0 +1,9 @@
+model IdentitySubjectState {
+  userId      BigInt   @id @map("user_id") @db.BigInt
+  status      String   @db.VarChar(20)
+  lastVersion BigInt   @map("last_version") @db.BigInt
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("identity_subject_states")
+  @@schema("community")
+}

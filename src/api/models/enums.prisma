@@ -1,0 +1,155 @@
+enum GroupType {
+  PUBLIC      @map("public")
+  PRIVATE     @map("private")
+  INVITE_ONLY @map("invite_only")
+
+  @@map("group_type")
+  @@schema("community")
+}
+
+enum GroupStatus {
+  ACTIVE    @map("active")
+  SUSPENDED @map("suspended")
+  ARCHIVED  @map("archived")
+  DELETED   @map("deleted")
+
+  @@map("group_status")
+  @@schema("community")
+}
+
+enum GroupMemberRole {
+  OWNER     @map("owner")
+  MODERATOR @map("moderator")
+  MEMBER    @map("member")
+
+  @@map("group_member_role")
+  @@schema("community")
+}
+
+enum GroupMemberStatus {
+  INVITED @map("invited")
+  ACTIVE  @map("active")
+  BLOCKED @map("blocked")
+  LEFT    @map("left")
+  REMOVED @map("removed")
+
+  @@map("group_member_status")
+  @@schema("community")
+}
+
+enum MemberEventAction {
+  INVITED               @map("invited")
+  JOINED                @map("joined")
+  ROLE_CHANGED          @map("role_changed")
+  BLOCKED               @map("blocked")
+  UNBLOCKED             @map("unblocked")
+  LEFT                  @map("left")
+  REMOVED               @map("removed")
+  OWNERSHIP_TRANSFERRED @map("ownership_transferred")
+
+  @@map("member_event_action")
+  @@schema("community")
+}
+
+enum JoinRequestStatus {
+  PENDING   @map("pending")
+  APPROVED  @map("approved")
+  REJECTED  @map("rejected")
+  CANCELLED @map("cancelled")
+
+  @@map("join_request_status")
+  @@schema("community")
+}
+
+enum PostStatus {
+  PUBLISHED @map("published")
+  HIDDEN    @map("hidden")
+  DELETED   @map("deleted")
+
+  @@map("post_status")
+  @@schema("community")
+}
+
+enum CommentStatus {
+  PUBLISHED @map("published")
+  HIDDEN    @map("hidden")
+  DELETED   @map("deleted")
+
+  @@map("comment_status")
+  @@schema("community")
+}
+
+enum MessageStatus {
+  PUBLISHED @map("published")
+  HIDDEN    @map("hidden")
+  DELETED   @map("deleted")
+
+  @@map("message_status")
+  @@schema("community")
+}
+
+enum ConversationType {
+  DIRECT  @map("direct")
+  SUPPORT @map("support")
+
+  @@map("conversation_type")
+  @@schema("community")
+}
+
+enum ConversationStatus {
+  OPEN         @map("open")
+  IN_PROGRESS  @map("in_progress")
+  WAITING_USER @map("waiting_user")
+  RESOLVED     @map("resolved")
+  CLOSED       @map("closed")
+
+  @@map("conversation_status")
+  @@schema("community")
+}
+
+enum ConversationMemberRole {
+  MEMBER        @map("member")
+  SUPPORT_AGENT @map("support_agent")
+
+  @@map("conversation_member_role")
+  @@schema("community")
+}
+
+enum ReportTargetType {
+  GROUP   @map("group")
+  POST    @map("post")
+  COMMENT @map("comment")
+  MESSAGE @map("message")
+  USER    @map("user")
+
+  @@map("report_target_type")
+  @@schema("community")
+}
+
+enum ReportStatus {
+  OPEN      @map("open")
+  IN_REVIEW @map("in_review")
+  RESOLVED  @map("resolved")
+  REJECTED  @map("rejected")
+
+  @@map("report_status")
+  @@schema("community")
+}
+
+enum ModerationAction {
+  HIDE           @map("hide")
+  RESTORE        @map("restore")
+  SUSPEND        @map("suspend")
+  UNSUSPEND      @map("unsuspend")
+  ARCHIVE        @map("archive")
+  DELETE         @map("delete")
+  BLOCK          @map("block")
+  UNBLOCK        @map("unblock")
+  REMOVE_MEMBER  @map("remove_member")
+  CHANGE_ROLE    @map("change_role")
+  RESOLVE_REPORT @map("resolve_report")
+  REJECT_REPORT  @map("reject_report")
+
+  @@map("moderation_action")
+  @@schema("community")
+}

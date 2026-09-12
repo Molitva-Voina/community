@@ -1,0 +1,20 @@
+model PostAttachment {
+  id               BigInt   @id @default(autoincrement()) @db.BigInt
+  postId           BigInt   @map("post_id") @db.BigInt
+  storageKey       String   @unique @map("storage_key") @db.VarChar(700)
+  storedObjectId   BigInt?  @unique @map("stored_object_id") @db.BigInt
+  originalName     String   @map("original_name") @db.VarChar(255)
+  mimeType         String   @map("mime_type") @db.VarChar(150)
+  sizeBytes        BigInt   @map("size_bytes") @db.BigInt
+  checksumSha256   String?  @map("checksum_sha256") @db.Char(64)
+  uploadedByUserId BigInt   @map("uploaded_by_user_id") @db.BigInt
+  sortOrder        Int      @default(0) @map("sort_order")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  post         Post          @relation(fields: [postId], references: [id], onDelete: Cascade, map: "fk_community_post_attachments_post")
+  storedObject StoredObject? @relation(fields: [storedObjectId], references: [id], onDelete: Restrict, map: "fk_community_post_attachments_object")
+
+  @@index([postId, sortOrder, id], map: "idx_community_post_attachments_post")
+  @@map("post_attachments")
+  @@schema("community")
+}

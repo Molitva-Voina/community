@@ -1,0 +1,18 @@
+model OutboxEvent {
+  id            BigInt    @id @default(autoincrement()) @db.BigInt
+  eventId       String    @unique @default(uuid()) @map("event_id") @db.Uuid
+  eventType     String    @map("event_type") @db.VarChar(150)
+  payload       Json      @db.JsonB
+  status        String    @default("PENDING") @db.VarChar(16)
+  attempts      Int       @default(0)
+  availableAt   DateTime  @default(now()) @map("available_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(6)
+  lastError     String?   @map("last_error")
+  correlationId String?   @map("correlation_id") @db.VarChar(100)
+  causationId   String?   @map("causation_id") @db.VarChar(100)
+
+  @@index([status, availableAt, id], map: "idx_community_outbox_pending")
+  @@map("outbox_events")
+  @@schema("community")
+}

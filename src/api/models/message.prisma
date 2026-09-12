@@ -1,0 +1,22 @@
+model Message {
+  id                    BigInt        @id @default(autoincrement()) @db.BigInt
+  conversationId        BigInt        @map("conversation_id") @db.BigInt
+  senderUserId          BigInt        @map("sender_user_id") @db.BigInt
+  body                  String?
+  status                MessageStatus @default(PUBLISHED)
+  statusChangedByUserId BigInt?       @map("status_changed_by_user_id") @db.BigInt
+  statusChangedAt       DateTime?     @map("status_changed_at") @db.Timestamptz(6)
+  statusReason          String?       @map("status_reason")
+  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  editedAt              DateTime?     @map("edited_at") @db.Timestamptz(6)
+  deletedAt             DateTime?     @map("deleted_at") @db.Timestamptz(6)
+
+  conversation Conversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade, map: "fk_community_messages_conversation")
+  attachments  MessageAttachment[]
+  reports      Report[]            @relation("ReportMessage")
+
+  @@index([conversationId, createdAt, id], map: "idx_community_messages_conversation")
+  @@index([senderUserId, createdAt(sort: Desc)], map: "idx_community_messages_sender")
+  @@map("messages")
+  @@schema("community")
+}

@@ -1,0 +1,19 @@
+model InboxEvent {
+  id          BigInt    @id @default(autoincrement()) @db.BigInt
+  source      String    @db.VarChar(50)
+  eventId     String    @map("event_id") @db.Uuid
+  payloadHash String    @map("payload_hash") @db.Char(64)
+  type        String    @db.VarChar(100)
+  userId      BigInt    @map("user_id") @db.BigInt
+  version     BigInt    @db.BigInt
+  state       String    @db.VarChar(20)
+  result      Json?
+  occurredAt  DateTime  @map("occurred_at") @db.Timestamptz(6)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([source, eventId], map: "uq_community_inbox_source_event")
+  @@index([userId, version(sort: Desc)], map: "idx_community_inbox_user_version")
+  @@map("inbox_events")
+  @@schema("community")
+}

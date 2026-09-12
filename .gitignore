@@ -1,0 +1,13 @@
+node_modules/
+.env
+npm-debug.log*
+coverage/
+
+# Prisma Client генерируется из схемы и не коммитится.
+src/generated/prisma/
+secrets/*
+tz*.md
+.idea
+.pnpm-store
+node_modules
+.codebase-memory

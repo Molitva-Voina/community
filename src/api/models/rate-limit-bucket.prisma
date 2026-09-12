@@ -1,0 +1,11 @@
+model RateLimitBucket {
+  key         String   @db.VarChar(300)
+  windowStart DateTime @map("window_start") @db.Timestamptz(6)
+  count       Int      @default(0)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@id([key, windowStart])
+  @@index([expiresAt], map: "idx_community_rate_limit_expiry")
+  @@map("rate_limit_buckets")
+  @@schema("community")
+}

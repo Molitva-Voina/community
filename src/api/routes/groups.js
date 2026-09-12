@@ -1,0 +1,333 @@
+const express = require('express');
+const groups = require('../../services/groups-service');
+const attachments = require('../../services/attachments-service');
+const { authenticate, optionalAuthenticate } = require('../../middleware/auth');
+const asyncHandler = require('../../utils/async-handler');
+const { success } = require('../../utils/json');
+const v = require('../../utils/validation');
+
+const router = express.Router();
+const ok = (res, req, data, meta) => res.json(success(req, data, meta));
+
+router.get(
+  '/groups',
+  optionalAuthenticate,
+  asyncHandler(async (req, res) => {
+    const data = await groups.listPublicGroups(req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+router.get(
+  '/groups/my',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await groups.listMyGroups(req.auth.actorUserId, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+router.post(
+  '/groups',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    res.status(201).json(success(req, await groups.createGroup(req.auth.actorUserId, req.body))),
+  ),
+);
+router.get(
+  '/groups/:groupId',
+  optionalAuthenticate,
+  asyncHandler(async (req, res) => ok(res, req, await groups.getGroup(v.id(req.params.groupId, 'groupId'), req.auth))),
+);
+router.patch(
+  '/groups/:groupId',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await groups.updateGroup(v.id(req.params.groupId, 'groupId'), req.auth.actorUserId, req.body)),
+  ),
+);
+router.delete(
+  '/groups/:groupId',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await groups.changeGroupStatus(v.id(req.params.groupId, 'groupId'), req.auth, 'DELETED', req.body)),
+  ),
+);
+router.post(
+  '/groups/:groupId/archive',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await groups.changeGroupStatus(v.id(req.params.groupId, 'groupId'), req.auth, 'ARCHIVED', req.body)),
+  ),
+);
+router.post(
+  '/groups/:groupId/restore',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await groups.changeGroupStatus(v.id(req.params.groupId, 'groupId'), req.auth, 'ACTIVE', req.body)),
+  ),
+);
+
+for (const kind of ['avatar', 'cover']) {
+  router.get(
+    `/groups/:groupId/${kind}`,
+    optionalAuthenticate,
+    asyncHandler(async (req, res) =>
+      ok(res, req, await attachments.groupAssetDownload(v.id(req.params.groupId, 'groupId'), req.auth, kind)),
+    ),
+  );
+  router.post(
+    `/groups/:groupId/${kind}/upload-url`,
+    authenticate,
+    asyncHandler(async (req, res) =>
+      ok(res, req, await attachments.prepareGroupAsset(v.id(req.params.groupId, 'groupId'), req.auth, kind, req.body)),
+    ),
+  );
+  router.post(
+    `/groups/:groupId/${kind}/confirm`,
+    authenticate,
+    asyncHandler(async (req, res) =>
+      ok(res, req, await attachments.confirmGroupAsset(v.id(req.params.groupId, 'groupId'), req.auth, kind, req.body)),
+    ),
+  );
+  router.delete(
+    `/groups/:groupId/${kind}`,
+    authenticate,
+    asyncHandler(async (req, res) => {
+      await attachments.deleteGroupAsset(v.id(req.params.groupId, 'groupId'), req.auth, kind);
+      res.status(204).end();
+    }),
+  );
+}
+
+router.get(
+  '/groups/:groupId/members',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await groups.listMembers(v.id(req.params.groupId, 'groupId'), req.auth, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+router.get(
+  '/groups/:groupId/membership',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await groups.getMembership(v.id(req.params.groupId, 'groupId'), req.auth.actorUserId)),
+  ),
+);
+router.post(
+  '/groups/:groupId/join',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await groups.joinGroup(v.id(req.params.groupId, 'groupId'), req.auth.actorUserId)),
+  ),
+);
+router.delete(
+  '/groups/:groupId/membership',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    await groups.leaveGroup(v.id(req.params.groupId, 'groupId'), req.auth.actorUserId);
+    res.status(204).end();
+  }),
+);
+router.patch(
+  '/groups/:groupId/members/:userId/role',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await groups.changeMemberRole(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.userId, 'userId'),
+        req.auth,
+        req.body.role,
+        req.body.reason,
+      ),
+    ),
+  ),
+);
+router.post(
+  '/groups/:groupId/members/:userId/block',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    ok(
+      res,
+      req,
+      await groups.changeMemberStatus(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.userId, 'userId'),
+        req.auth,
+        'BLOCKED',
+        v.reason(req.body?.reason),
+      ),
+    );
+  }),
+);
+router.post(
+  '/groups/:groupId/members/:userId/unblock',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    ok(
+      res,
+      req,
+      await groups.changeMemberStatus(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.userId, 'userId'),
+        req.auth,
+        'ACTIVE',
+        v.reason(req.body?.reason),
+      ),
+    );
+  }),
+);
+router.delete(
+  '/groups/:groupId/members/:userId',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    ok(
+      res,
+      req,
+      await groups.changeMemberStatus(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.userId, 'userId'),
+        req.auth,
+        'REMOVED',
+        v.reason(req.body?.reason),
+      ),
+    );
+  }),
+);
+router.post(
+  '/groups/:groupId/transfer-ownership',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    await groups.transferOwnership(
+      v.id(req.params.groupId, 'groupId'),
+      v.id(req.body.userId, 'userId'),
+      req.auth,
+      req.body.reason,
+    );
+    res.status(204).end();
+  }),
+);
+router.get(
+  '/groups/:groupId/member-events',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await groups.listMemberEvents(v.id(req.params.groupId, 'groupId'), req.auth, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+
+router.post(
+  '/groups/:groupId/join-requests',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    res
+      .status(201)
+      .json(
+        success(
+          req,
+          await groups.createJoinRequest(v.id(req.params.groupId, 'groupId'), req.auth.actorUserId, req.body),
+        ),
+      ),
+  ),
+);
+router.get(
+  '/groups/:groupId/join-requests',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await groups.listJoinRequests(v.id(req.params.groupId, 'groupId'), req.auth, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+router.get(
+  '/join-requests/my',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await groups.listMyJoinRequests(req.auth.actorUserId, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+router.delete(
+  '/groups/:groupId/join-requests/:requestId',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    await groups.cancelJoinRequest(
+      v.id(req.params.groupId, 'groupId'),
+      v.id(req.params.requestId, 'requestId'),
+      req.auth.actorUserId,
+    );
+    res.status(204).end();
+  }),
+);
+router.post(
+  '/groups/:groupId/join-requests/:requestId/approve',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await groups.reviewJoinRequest(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.requestId, 'requestId'),
+        req.auth,
+        true,
+        req.body.reason,
+      ),
+    ),
+  ),
+);
+router.post(
+  '/groups/:groupId/join-requests/:requestId/reject',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await groups.reviewJoinRequest(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.requestId, 'requestId'),
+        req.auth,
+        false,
+        req.body.reason,
+      ),
+    ),
+  ),
+);
+
+router.get(
+  '/groups/:groupId/invitations',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await groups.listInvitations(v.id(req.params.groupId, 'groupId'), req.auth, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+router.post(
+  '/groups/:groupId/invitations',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    res
+      .status(201)
+      .json(success(req, await groups.createInvitation(v.id(req.params.groupId, 'groupId'), req.auth, req.body))),
+  ),
+);
+router.delete(
+  '/groups/:groupId/invitations/:invitationId',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    await groups.revokeInvitation(
+      v.id(req.params.groupId, 'groupId'),
+      v.id(req.params.invitationId, 'invitationId'),
+      req.auth,
+    );
+    res.status(204).end();
+  }),
+);
+router.post(
+  '/group-invitations/accept',
+  authenticate,
+  asyncHandler(async (req, res) => ok(res, req, await groups.acceptInvitation(req.auth.actorUserId, req.body.token))),
+);
+
+module.exports = router;

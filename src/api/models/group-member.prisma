@@ -1,0 +1,21 @@
+model GroupMember {
+  groupId               BigInt            @map("group_id") @db.BigInt
+  userId                BigInt            @map("user_id") @db.BigInt
+  role                  GroupMemberRole   @default(MEMBER)
+  status                GroupMemberStatus @default(ACTIVE)
+  invitedByUserId       BigInt?           @map("invited_by_user_id") @db.BigInt
+  statusChangedByUserId BigInt?           @map("status_changed_by_user_id") @db.BigInt
+  statusReason          String?           @map("status_reason")
+  joinedAt              DateTime?         @map("joined_at") @db.Timestamptz(6)
+  leftAt                DateTime?         @map("left_at") @db.Timestamptz(6)
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "fk_community_group_members_group")
+
+  @@id([groupId, userId])
+  @@index([userId, status, updatedAt(sort: Desc)], map: "idx_community_group_members_user")
+  @@index([groupId, status, role], map: "idx_community_group_members_group_status")
+  @@map("group_members")
+  @@schema("community")
+}

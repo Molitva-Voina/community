@@ -1,0 +1,206 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { generateKeyPairSync } = require('node:crypto');
+const { existsSync } = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+
+const enabled = process.env.RUN_INTEGRATION_TESTS === 'true';
+
+test('group -> member -> post -> comment transaction flow', { skip: !enabled }, async () => {
+  const prisma = require('../src/config/prisma');
+  const groups = require('../src/services/groups-service');
+  const posts = require('../src/services/posts-service');
+  const owner = 900000000001n;
+  const member = 900000000002n;
+  const ownerAuth = { actorUserId: owner, roles: new Set(), permissions: new Set(), accountStatus: 'ACTIVE' };
+  const memberAuth = { actorUserId: member, roles: new Set(), permissions: new Set(), accountStatus: 'ACTIVE' };
+  const group = await groups.createGroup(owner, { name: `integration-${Date.now()}`, groupType: 'PUBLIC' });
+  try {
+    await groups.joinGroup(group.id, member);
+    const post = await posts.createPost(group.id, ownerAuth, { title: 'Integration', body: 'Body' });
+    const comment = await posts.createComment(post.id, memberAuth, { body: 'Comment' });
+    assert.equal(comment.authorUserId, member);
+    assert.equal(await prisma.groupMember.count({ where: { groupId: group.id, status: 'ACTIVE' } }), 2);
+  } finally {
+    await prisma.group.delete({ where: { id: group.id } });
+    await prisma.$disconnect();
+  }
+});
+
+test('guest SQL visibility, DTO allowlist and ordered Identity inbox flow', { skip: !enabled }, async () => {
+  const prisma = require('../src/config/prisma');
+  const groups = require('../src/services/groups-service');
+  const posts = require('../src/services/posts-service');
+  const settings = require('../src/config/settings');
+  const app = require('../src/app');
+  const pair = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  const identitySettings = require('../../identity/src/config/settings');
+  Object.assign(identitySettings.outboundServiceAuth, {
+    issuer: 'molitva-services',
+    subject: 'identity',
+    keyId: 'identity-community-contract-key',
+    privateKey: pair.privateKey,
+    publicKey: pair.publicKey,
+    ttlSeconds: 120,
+    audiences: { community: 'community-internal' },
+  });
+  const renamedSigner = path.resolve(__dirname, '../../identity/src/services/service-token-service.js');
+  const legacySigner = path.resolve(__dirname, '../../identity/src/services/service-token.service.js');
+  const { serviceJwks, signServiceToken } = require(existsSync(renamedSigner) ? renamedSigner : legacySigner);
+  const { resetIdentityServiceJwksCache } = require('../src/integrations/service-auth');
+  const owner = 900000000101n;
+  const auth = { actorUserId: owner, roles: new Set(), permissions: new Set(), accountStatus: 'ACTIVE' };
+  const publicGroup = await groups.createGroup(owner, { name: `public-v2-${Date.now()}`, groupType: 'PUBLIC' });
+  const privateGroup = await groups.createGroup(owner, { name: `private-v2-${Date.now()}`, groupType: 'PRIVATE' });
+  try {
+    const publicPost = await posts.createPost(publicGroup.id, auth, { title: 'Public', body: 'Visible' });
+    const privatePost = await posts.createPost(privateGroup.id, auth, { title: 'Private', body: 'Hidden' });
+    await prisma.postAttachment.create({
+      data: {
+        postId: publicPost.id,
+        storageKey: `integration/${Date.now()}`,
+        originalName: 'photo.jpg',
+        mimeType: 'image/jpeg',
+        sizeBytes: 10n,
+        checksumSha256: 'a'.repeat(64),
+        uploadedByUserId: owner,
+      },
+    });
+
+    const feed = await posts.listFeed(null, { limit: '100' });
+    assert.ok(feed.items.some((item) => item.id === publicPost.id));
+    assert.ok(!feed.items.some((item) => item.id === privatePost.id));
+    const dto = feed.items.find((item) => item.id === publicPost.id);
+    const serialized = JSON.stringify(dto, (_key, value) => (typeof value === 'bigint' ? String(value) : value));
+    for (const forbidden of ['storageKey', 'checksumSha256', 'uploadedByUserId', 'statusReason', 'deletedAt'])
+      assert.equal(serialized.includes(forbidden), false);
+    await assert.rejects(
+      () => posts.getPost(privatePost.id, null),
+      (error) => error.code === 'RESOURCE_NOT_FOUND',
+    );
+
+    const identityServer = http.createServer((req, res) => {
+      if (req.url !== '/.well-known/service-jwks.json') {
+        res.writeHead(404).end();
+        return;
+      }
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(serviceJwks()));
+    });
+    await new Promise((resolve) => identityServer.listen(0, '127.0.0.1', resolve));
+    Object.assign(settings.serviceAuth, {
+      issuer: 'molitva-services',
+      communityAudience: 'community-internal',
+      identitySubject: 'identity',
+      identityJwksUrl: `http://127.0.0.1:${identityServer.address().port}/.well-known/service-jwks.json`,
+      ttlSeconds: 120,
+    });
+    resetIdentityServiceJwksCache();
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const sendIdentityEvent = (event, tokenScopes = ['community.identity.events.write']) =>
+      fetch(`${base}/internal/v1/events/identity`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${signServiceToken({ audience: 'community-internal', scopes: tokenScopes })}`,
+        },
+        body: JSON.stringify(event, (_key, value) => {
+          if (typeof value === 'bigint') return String(value);
+          if (value instanceof Date) return value.toISOString();
+          return value;
+        }),
+      });
+    try {
+      const blocked = {
+        eventId: '550e8400-e29b-41d4-a716-446655440101',
+        type: 'user.blocked',
+        userId: owner,
+        version: 17n,
+        occurredAt: new Date('2026-09-05T10:00:00.000Z'),
+      };
+      const response = await sendIdentityEvent(blocked);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).data.identityStatus, 'BLOCKED');
+
+      const unexpectedField = await sendIdentityEvent({
+        ...blocked,
+        eventId: '550e8400-e29b-41d4-a716-446655440105',
+        data: { status: 'BLOCKED' },
+      });
+      assert.equal(unexpectedField.status, 422);
+      assert.equal((await unexpectedField.json()).error.code, 'VALIDATION_FAILED');
+
+      const duplicate = await sendIdentityEvent(blocked);
+      assert.equal(duplicate.status, 200);
+      assert.equal((await duplicate.json()).data.duplicate, true);
+
+      const conflict = await sendIdentityEvent({ ...blocked, type: 'user.deleted' });
+      assert.equal(conflict.status, 409);
+      assert.equal((await conflict.json()).error.code, 'EVENT_ID_CONFLICT');
+
+      const blockedOwner = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId: publicGroup.id, userId: owner } },
+      });
+      assert.equal(blockedOwner.status, 'BLOCKED');
+      assert.equal(blockedOwner.role, 'MEMBER');
+      assert.equal((await prisma.group.findUnique({ where: { id: publicGroup.id } })).status, 'SUSPENDED');
+
+      const deleted = {
+        ...blocked,
+        eventId: '550e8400-e29b-41d4-a716-446655440102',
+        type: 'user.deleted',
+        version: 18n,
+        occurredAt: new Date('2026-09-05T10:01:00.000Z'),
+      };
+      const deletedResponse = await sendIdentityEvent(deleted);
+      assert.equal(deletedResponse.status, 200);
+      assert.equal((await deletedResponse.json()).data.identityStatus, 'DELETED');
+      assert.equal(
+        (await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId: publicGroup.id, userId: owner } } }))
+          .status,
+        'REMOVED',
+      );
+
+      const stale = { ...blocked, eventId: '550e8400-e29b-41d4-a716-446655440103', version: 16n };
+      const staleResponse = await sendIdentityEvent(stale);
+      assert.equal(staleResponse.status, 200);
+      assert.equal((await staleResponse.json()).data.stale, true);
+
+      const restored = {
+        ...blocked,
+        eventId: '550e8400-e29b-41d4-a716-446655440104',
+        type: 'user.restored',
+        version: 19n,
+        occurredAt: new Date('2026-09-05T10:02:00.000Z'),
+      };
+      const restoredResponse = await sendIdentityEvent(restored);
+      assert.equal(restoredResponse.status, 200);
+      assert.equal((await restoredResponse.json()).data.identityStatus, 'ACTIVE');
+      const subjectState = await prisma.identitySubjectState.findUnique({ where: { userId: owner } });
+      assert.equal(subjectState.lastVersion, 19n);
+      assert.equal(subjectState.status, 'ACTIVE');
+      assert.equal(await prisma.inboxEvent.count({ where: { source: 'identity', userId: owner } }), 4);
+      assert.equal(
+        (await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId: publicGroup.id, userId: owner } } }))
+          .status,
+        'REMOVED',
+      );
+      assert.equal((await prisma.group.findUnique({ where: { id: publicGroup.id } })).status, 'SUSPENDED');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      await new Promise((resolve) => identityServer.close(resolve));
+    }
+  } finally {
+    await prisma.group.deleteMany({ where: { id: { in: [publicGroup.id, privateGroup.id] } } });
+    await prisma.inboxEvent.deleteMany({ where: { userId: owner } });
+    await prisma.identitySubjectState.deleteMany({ where: { userId: owner } });
+    await prisma.$disconnect();
+  }
+});

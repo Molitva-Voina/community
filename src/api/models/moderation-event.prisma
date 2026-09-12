@@ -1,0 +1,19 @@
+// targetId не является FK намеренно: аудит сохраняется после удаления цели.
+model ModerationEvent {
+  id          BigInt           @id @default(autoincrement()) @db.BigInt
+  targetType  ReportTargetType @map("target_type")
+  targetId    BigInt           @map("target_id") @db.BigInt
+  actorUserId BigInt           @map("actor_user_id") @db.BigInt
+  reportId    BigInt?          @map("report_id") @db.BigInt
+  action      ModerationAction
+  reason      String?
+  metadata    Json             @default("{}") @db.JsonB
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  report Report? @relation(fields: [reportId], references: [id], onDelete: SetNull, map: "fk_community_moderation_events_report")
+
+  @@index([targetType, targetId, createdAt(sort: Desc)], map: "idx_community_moderation_events_target")
+  @@index([actorUserId, createdAt(sort: Desc)], map: "idx_community_moderation_events_actor")
+  @@map("moderation_events")
+  @@schema("community")
+}

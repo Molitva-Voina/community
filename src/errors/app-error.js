@@ -1,0 +1,26 @@
+class AppError extends Error {
+  constructor(statusCode, code, message, details = []) {
+    super(message);
+    this.name = 'AppError';
+    this.statusCode = statusCode;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const errors = {
+  badRequest: (code = 'REQUEST_INVALID', message = 'Некорректный запрос', details) =>
+    new AppError(400, code, message, details),
+  unauthorized: (code = 'AUTH_REQUIRED', message = 'Требуется авторизация') => new AppError(401, code, message),
+  forbidden: (code = 'ACCESS_DENIED', message = 'Недостаточно прав') => new AppError(403, code, message),
+  notFound: (code = 'RESOURCE_NOT_FOUND', message = 'Ресурс не найден') => new AppError(404, code, message),
+  conflict: (code = 'RESOURCE_CONFLICT', message = 'Конфликт состояния') => new AppError(409, code, message),
+  payloadTooLarge: () => new AppError(413, 'PAYLOAD_TOO_LARGE', 'Размер запроса превышает лимит'),
+  unprocessable: (code = 'VALIDATION_FAILED', message = 'Ошибка валидации', details) =>
+    new AppError(422, code, message, details),
+  tooMany: () => new AppError(429, 'RATE_LIMIT_EXCEEDED', 'Слишком много запросов'),
+  unavailable: (code = 'DEPENDENCY_UNAVAILABLE', message = 'Сервис временно недоступен') =>
+    new AppError(503, code, message),
+};
+
+module.exports = { AppError, errors };

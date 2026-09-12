@@ -1,0 +1,34 @@
+model Group {
+  id                    BigInt      @id @default(autoincrement()) @db.BigInt
+  groupType             GroupType   @default(PUBLIC) @map("group_type")
+  status                GroupStatus @default(ACTIVE)
+  createdByUserId       BigInt      @map("created_by_user_id") @db.BigInt
+  name                  String      @db.VarChar(100)
+  description           String?
+  allowComments         Boolean     @default(true) @map("allow_comments")
+  avatarStorageKey      String?     @map("avatar_storage_key") @db.VarChar(700)
+  coverStorageKey       String?     @map("cover_storage_key") @db.VarChar(700)
+  avatarStoredObjectId  BigInt?     @unique @map("avatar_stored_object_id") @db.BigInt
+  coverStoredObjectId   BigInt?     @unique @map("cover_stored_object_id") @db.BigInt
+  statusChangedByUserId BigInt?     @map("status_changed_by_user_id") @db.BigInt
+  statusChangedAt       DateTime?   @map("status_changed_at") @db.Timestamptz(6)
+  statusReason          String?     @map("status_reason")
+  archivedAt            DateTime?   @map("archived_at") @db.Timestamptz(6)
+  deletedAt             DateTime?   @map("deleted_at") @db.Timestamptz(6)
+  createdAt             DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  members            GroupMember[]
+  memberEvents       GroupMemberEvent[]
+  invitations        GroupInvitation[]
+  joinRequests       GroupJoinRequest[]
+  posts              Post[]
+  reports            Report[]           @relation("ReportGroup")
+  avatarStoredObject StoredObject?      @relation("CommunityGroupAvatar", fields: [avatarStoredObjectId], references: [id], onDelete: SetNull, map: "fk_community_groups_avatar_object")
+  coverStoredObject  StoredObject?      @relation("CommunityGroupCover", fields: [coverStoredObjectId], references: [id], onDelete: SetNull, map: "fk_community_groups_cover_object")
+
+  @@index([createdByUserId, createdAt(sort: Desc)], map: "idx_community_groups_creator")
+  @@index([status, updatedAt(sort: Desc)], map: "idx_community_groups_status")
+  @@map("groups")
+  @@schema("community")
+}

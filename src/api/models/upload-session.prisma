@@ -1,0 +1,26 @@
+model UploadSession {
+  id                     String    @id @default(uuid()) @db.Uuid
+  ownerUserId            BigInt    @map("owner_user_id") @db.BigInt
+  objectKey              String    @unique @map("object_key") @db.VarChar(700)
+  finalObjectKey         String?   @unique @map("final_object_key") @db.VarChar(700)
+  category               String    @db.VarChar(50)
+  resourceType           String    @map("resource_type") @db.VarChar(30)
+  resourceId             BigInt    @map("resource_id") @db.BigInt
+  originalName           String    @map("original_name") @db.VarChar(255)
+  expectedMimeType       String    @map("expected_mime_type") @db.VarChar(150)
+  expectedSizeBytes      BigInt    @map("expected_size_bytes") @db.BigInt
+  expectedChecksumSha256 String?   @map("expected_checksum_sha256") @db.Char(64)
+  status                 String    @default("PENDING") @db.VarChar(20)
+  failureCode            String?   @map("failure_code") @db.VarChar(100)
+  expiresAt              DateTime  @map("expires_at") @db.Timestamptz(6)
+  committedAt            DateTime? @map("committed_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  storedObject StoredObject?
+
+  @@index([ownerUserId, status, expiresAt], map: "idx_community_upload_sessions_owner")
+  @@index([status, expiresAt], map: "idx_community_upload_sessions_cleanup")
+  @@map("upload_sessions")
+  @@schema("community")
+}

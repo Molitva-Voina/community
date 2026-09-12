@@ -1,0 +1,23 @@
+model Conversation {
+  id               BigInt             @id @default(autoincrement()) @db.BigInt
+  conversationType ConversationType   @map("conversation_type")
+  status           ConversationStatus @default(OPEN)
+  createdByUserId  BigInt             @map("created_by_user_id") @db.BigInt
+  assignedToUserId BigInt?            @map("assigned_to_user_id") @db.BigInt
+  title            String?            @db.VarChar(200)
+  closedByUserId   BigInt?            @map("closed_by_user_id") @db.BigInt
+  closedAt         DateTime?          @map("closed_at") @db.Timestamptz(6)
+  closeReason      String?            @map("close_reason")
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  directPair   DirectConversationPair?
+  members      ConversationMember[]
+  messages     Message[]
+  statusEvents ConversationStatusEvent[]
+
+  @@index([conversationType, status, updatedAt(sort: Desc)], map: "idx_community_conversations_type_status")
+  @@index([createdByUserId, updatedAt(sort: Desc)], map: "idx_community_conversations_creator")
+  @@map("conversations")
+  @@schema("community")
+}

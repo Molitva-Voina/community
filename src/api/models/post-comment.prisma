@@ -1,0 +1,22 @@
+model PostComment {
+  id                    BigInt        @id @default(autoincrement()) @db.BigInt
+  postId                BigInt        @map("post_id") @db.BigInt
+  authorUserId          BigInt        @map("author_user_id") @db.BigInt
+  body                  String
+  status                CommentStatus @default(PUBLISHED)
+  statusChangedByUserId BigInt?       @map("status_changed_by_user_id") @db.BigInt
+  statusChangedAt       DateTime?     @map("status_changed_at") @db.Timestamptz(6)
+  statusReason          String?       @map("status_reason")
+  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  editedAt              DateTime?     @map("edited_at") @db.Timestamptz(6)
+  deletedAt             DateTime?     @map("deleted_at") @db.Timestamptz(6)
+
+  post    Post     @relation(fields: [postId], references: [id], onDelete: Cascade, map: "fk_community_comments_post")
+  reports Report[] @relation("ReportComment")
+
+  @@index([postId, createdAt, id], map: "idx_community_comments_post")
+  @@index([authorUserId, createdAt(sort: Desc)], map: "idx_community_comments_author")
+  @@map("post_comments")
+  @@schema("community")
+}

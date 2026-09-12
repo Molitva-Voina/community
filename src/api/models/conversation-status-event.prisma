@@ -1,0 +1,17 @@
+model ConversationStatusEvent {
+  id                 BigInt              @id @default(autoincrement()) @db.BigInt
+  conversationId     BigInt              @map("conversation_id") @db.BigInt
+  actorUserId        BigInt?             @map("actor_user_id") @db.BigInt
+  previousStatus     ConversationStatus? @map("previous_status")
+  newStatus          ConversationStatus  @map("new_status")
+  previousAssigneeId BigInt?             @map("previous_assignee_id") @db.BigInt
+  newAssigneeId      BigInt?             @map("new_assignee_id") @db.BigInt
+  reason             String?
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, map: "fk_community_conversation_events_conversation")
+
+  @@index([conversationId, createdAt(sort: Desc)], map: "idx_community_conversation_events_created")
+  @@map("conversation_status_events")
+  @@schema("community")
+}

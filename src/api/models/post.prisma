@@ -1,0 +1,24 @@
+model Post {
+  id                    BigInt     @id @default(autoincrement()) @db.BigInt
+  groupId               BigInt     @map("group_id") @db.BigInt
+  authorUserId          BigInt     @map("author_user_id") @db.BigInt
+  title                 String     @db.VarChar(200)
+  body                  String
+  status                PostStatus @default(PUBLISHED)
+  statusChangedByUserId BigInt?    @map("status_changed_by_user_id") @db.BigInt
+  statusChangedAt       DateTime?  @map("status_changed_at") @db.Timestamptz(6)
+  statusReason          String?    @map("status_reason")
+  createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  editedAt              DateTime?  @map("edited_at") @db.Timestamptz(6)
+  deletedAt             DateTime?  @map("deleted_at") @db.Timestamptz(6)
+
+  group       Group            @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "fk_community_posts_group")
+  attachments PostAttachment[]
+  comments    PostComment[]
+  reports     Report[]         @relation("ReportPost")
+
+  @@index([authorUserId, createdAt(sort: Desc)], map: "idx_community_posts_author")
+  @@map("posts")
+  @@schema("community")
+}

@@ -1,0 +1,16 @@
+model ConversationMember {
+  conversationId BigInt                 @map("conversation_id") @db.BigInt
+  userId         BigInt                 @map("user_id") @db.BigInt
+  role           ConversationMemberRole @default(MEMBER)
+  joinedAt       DateTime               @default(now()) @map("joined_at") @db.Timestamptz(6)
+  leftAt         DateTime?              @map("left_at") @db.Timestamptz(6)
+  lastReadAt     DateTime?              @map("last_read_at") @db.Timestamptz(6)
+  mutedUntil     DateTime?              @map("muted_until") @db.Timestamptz(6)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, map: "fk_community_conversation_members_conversation")
+
+  @@id([conversationId, userId])
+  @@index([userId, leftAt, conversationId], map: "idx_community_conversation_members_user")
+  @@map("conversation_members")
+  @@schema("community")
+}

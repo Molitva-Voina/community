@@ -1,0 +1,17 @@
+model IdempotencyRecord {
+  id             BigInt   @id @default(autoincrement()) @db.BigInt
+  actorUserId    BigInt   @map("actor_user_id") @db.BigInt
+  key            String   @db.VarChar(128)
+  method         String   @db.VarChar(10)
+  path           String   @db.VarChar(500)
+  state          String   @default("PENDING") @db.VarChar(16)
+  responseStatus Int?     @map("response_status")
+  responseBody   Json?    @map("response_body") @db.JsonB
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@unique([actorUserId, key], map: "uq_community_idempotency_actor_key")
+  @@index([expiresAt], map: "idx_community_idempotency_expires")
+  @@map("idempotency_records")
+  @@schema("community")
+}

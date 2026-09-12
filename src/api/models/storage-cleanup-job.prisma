@@ -1,0 +1,20 @@
+model StorageCleanupJob {
+  id             BigInt    @id @default(autoincrement()) @db.BigInt
+  storedObjectId BigInt    @unique @map("stored_object_id") @db.BigInt
+  objectKey      String    @unique @map("object_key") @db.VarChar(700)
+  reason         String    @db.VarChar(100)
+  status         String    @default("PENDING") @db.VarChar(20)
+  attempts       Int       @default(0)
+  availableAt    DateTime  @default(now()) @map("available_at") @db.Timestamptz(6)
+  leaseUntil     DateTime? @map("lease_until") @db.Timestamptz(6)
+  lastError      String?   @map("last_error")
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  storedObject StoredObject @relation(fields: [storedObjectId], references: [id], onDelete: Cascade, map: "fk_community_cleanup_jobs_object")
+
+  @@index([status, availableAt, leaseUntil, id], map: "idx_community_cleanup_jobs_pending")
+  @@map("storage_cleanup_jobs")
+  @@schema("community")
+}

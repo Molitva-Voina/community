@@ -1,0 +1,19 @@
+model MessageAttachment {
+  id               BigInt   @id @default(autoincrement()) @db.BigInt
+  messageId        BigInt   @map("message_id") @db.BigInt
+  storageKey       String   @unique @map("storage_key") @db.VarChar(700)
+  storedObjectId   BigInt?  @unique @map("stored_object_id") @db.BigInt
+  originalName     String   @map("original_name") @db.VarChar(255)
+  mimeType         String   @map("mime_type") @db.VarChar(150)
+  sizeBytes        BigInt   @map("size_bytes") @db.BigInt
+  checksumSha256   String?  @map("checksum_sha256") @db.Char(64)
+  uploadedByUserId BigInt   @map("uploaded_by_user_id") @db.BigInt
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  message      Message       @relation(fields: [messageId], references: [id], onDelete: Cascade, map: "fk_community_message_attachments_message")
+  storedObject StoredObject? @relation(fields: [storedObjectId], references: [id], onDelete: Restrict, map: "fk_community_message_attachments_object")
+
+  @@index([messageId, id], map: "idx_community_message_attachments_message")
+  @@map("message_attachments")
+  @@schema("community")
+}

@@ -1,0 +1,19 @@
+model GroupJoinRequest {
+  id               BigInt            @id @default(autoincrement()) @db.BigInt
+  groupId          BigInt            @map("group_id") @db.BigInt
+  userId           BigInt            @map("user_id") @db.BigInt
+  status           JoinRequestStatus @default(PENDING)
+  requestMessage   String?           @map("request_message")
+  reviewedByUserId BigInt?           @map("reviewed_by_user_id") @db.BigInt
+  reviewReason     String?           @map("review_reason")
+  reviewedAt       DateTime?         @map("reviewed_at") @db.Timestamptz(6)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "fk_community_join_requests_group")
+
+  @@index([groupId, status, createdAt], map: "idx_community_join_requests_group_status")
+  @@index([userId, createdAt(sort: Desc)], map: "idx_community_join_requests_user")
+  @@map("group_join_requests")
+  @@schema("community")
+}

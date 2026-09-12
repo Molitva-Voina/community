@@ -1,0 +1,162 @@
+name: molitva-community
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  labels:
+    logging.molitva.enabled: 'true'
+  logging:
+    driver: json-file
+    options:
+      max-size: '${DOCKER_LOG_MAX_SIZE:-10m}'
+      max-file: '${DOCKER_LOG_MAX_FILE:-5}'
+  networks:
+    - molitva
+
+services:
+  community-db:
+    <<: *service-defaults
+    image: postgres:17.5-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-molitva}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+    ports:
+      - '127.0.0.1:${COMMUNITY_POSTGRES_HOST_PORT:-5434}:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - community-postgres:/var/lib/postgresql/data
+
+  community-minio:
+    <<: *service-defaults
+    image: minio/minio:RELEASE.2024-08-29T01-40-52Z
+    command: server /data --console-address ':9001'
+    environment:
+      MINIO_ROOT_USER: ${COMMUNITY_MINIO_ROOT_USER:-community_minio_admin}
+      MINIO_ROOT_PASSWORD: ${COMMUNITY_MINIO_ROOT_PASSWORD:-change_me_community_minio_admin}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${STORAGE_CORS_ORIGINS:-http://localhost:3000}
+    ports:
+      - '127.0.0.1:${COMMUNITY_MINIO_HOST_PORT:-9004}:9000'
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://127.0.0.1:9000/minio/health/live']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - community-minio:/data
+
+  community-minio-init:
+    <<: *service-defaults
+    image: minio/mc:RELEASE.2024-08-26T10-49-58Z
+    restart: 'no'
+    environment:
+      COMMUNITY_MINIO_ROOT_USER: ${COMMUNITY_MINIO_ROOT_USER:-community_minio_admin}
+      COMMUNITY_MINIO_ROOT_PASSWORD: ${COMMUNITY_MINIO_ROOT_PASSWORD:-change_me_community_minio_admin}
+      COMMUNITY_S3_BUCKET: ${COMMUNITY_S3_BUCKET:-community-private}
+      COMMUNITY_S3_ACCESS_KEY: ${COMMUNITY_S3_ACCESS_KEY:-community_app}
+      COMMUNITY_S3_SECRET_KEY: ${COMMUNITY_S3_SECRET_KEY:-change_me_community_app}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        mc alias set community http://community-minio:9000 "$${COMMUNITY_MINIO_ROOT_USER}" "$${COMMUNITY_MINIO_ROOT_PASSWORD}"
+        mc mb --ignore-existing "community/$${COMMUNITY_S3_BUCKET}"
+        mc anonymous set none "community/$${COMMUNITY_S3_BUCKET}"
+        printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:AbortMultipartUpload","s3:DeleteObject","s3:GetObject","s3:ListMultipartUploadParts","s3:PutObject"],"Resource":["arn:aws:s3:::%s/*"]}]}' "$${COMMUNITY_S3_BUCKET}" "$${COMMUNITY_S3_BUCKET}" > /tmp/minio-community-policy.json
+        mc admin policy info community community-storage >/dev/null 2>&1 || mc admin policy create community community-storage /tmp/minio-community-policy.json
+        mc admin user info community "$${COMMUNITY_S3_ACCESS_KEY}" >/dev/null 2>&1 || mc admin user add community "$${COMMUNITY_S3_ACCESS_KEY}" "$${COMMUNITY_S3_SECRET_KEY}"
+        user_info="$$(mc admin user info community "$${COMMUNITY_S3_ACCESS_KEY}")"
+        case "$${user_info}" in *community-storage*) ;; *) mc admin policy attach community community-storage --user "$${COMMUNITY_S3_ACCESS_KEY}" ;; esac
+        lifecycle="$$(mc ilm rule ls --json "community/$${COMMUNITY_S3_BUCKET}" 2>/dev/null || true)"
+        case "$${lifecycle}" in *tmp/*) ;; *) mc ilm rule add --prefix 'tmp/' --expire-days 1 "community/$${COMMUNITY_S3_BUCKET}" ;; esac
+    depends_on:
+      community-minio:
+        condition: service_healthy
+
+  community-clamav:
+    <<: *service-defaults
+    image: clamav/clamav:1.4.3
+    ports:
+      - '127.0.0.1:${COMMUNITY_CLAMAV_HOST_PORT:-3312}:3310'
+    healthcheck:
+      test: ['CMD-SHELL', 'clamdscan --ping 1']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    volumes:
+      - community-clamav-signatures:/var/lib/clamav
+
+  community:
+    <<: *service-defaults
+    build: .
+    env_file:
+      - path: ${SERVICE_ENV_FILE:-.env}
+        required: false
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      API_PORT: 3001
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-change_me}@community-db:5432/${POSTGRES_DB:-molitva}?schema=community
+      SHADOW_DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-change_me}@community-db:5432/${POSTGRES_DB:-molitva}_shadow?schema=community
+      ALLOW_INSECURE_DEV_TOKENS: '${ALLOW_INSECURE_DEV_TOKENS:-false}'
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      JWT_ISSUER: ${JWT_ISSUER:-identity}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-molitva-api}
+      IDENTITY_ACCESS_JWKS_URL: ${IDENTITY_ACCESS_JWKS_URL:-http://identity:3000/.well-known/jwks.json}
+      IDENTITY_BASE_URL: http://identity:3000
+      IDENTITY_SERVICE_TOKEN: '${IDENTITY_SERVICE_TOKEN:-}'
+      SERVICE_JWT_ISSUER: ${SERVICE_JWT_ISSUER:-molitva-services}
+      COMMUNITY_SERVICE_AUDIENCE: ${COMMUNITY_SERVICE_AUDIENCE:-community-internal}
+      IDENTITY_SERVICE_SUBJECT: ${IDENTITY_SERVICE_SUBJECT:-identity}
+      IDENTITY_SERVICE_JWKS_URL: ${IDENTITY_SERVICE_JWKS_URL:-http://identity:3000/.well-known/service-jwks.json}
+      SERVICE_JWT_TTL_SECONDS: '${SERVICE_JWT_TTL_SECONDS:-120}'
+      SERVICE_JWT_MAX_TTL_SECONDS: '${SERVICE_JWT_MAX_TTL_SECONDS:-300}'
+      METRICS_BEARER_TOKEN: '${METRICS_BEARER_TOKEN:-}'
+      INTERNAL_SERVICE_TOKEN: '${INTERNAL_SERVICE_TOKEN:-}'
+      ALLOW_SHARED_SECRET_SERVICE_AUTH: '${ALLOW_SHARED_SECRET_SERVICE_AUTH:-false}'
+      COMMUNITY_S3_INTERNAL_ENDPOINT: http://community-minio:9000
+      COMMUNITY_S3_PUBLIC_ENDPOINT: ${COMMUNITY_S3_PUBLIC_ENDPOINT:-http://localhost:${COMMUNITY_MINIO_HOST_PORT:-9004}}
+      COMMUNITY_S3_BUCKET: ${COMMUNITY_S3_BUCKET:-community-private}
+      COMMUNITY_S3_REGION: ${COMMUNITY_S3_REGION:-us-east-1}
+      COMMUNITY_S3_ACCESS_KEY: ${COMMUNITY_S3_ACCESS_KEY:-community_app}
+      COMMUNITY_S3_SECRET_KEY: ${COMMUNITY_S3_SECRET_KEY:-change_me_community_app}
+      COMMUNITY_S3_FORCE_PATH_STYLE: 'true'
+      CLAMAV_HOST: community-clamav
+      CLAMAV_PORT: 3310
+      RABBITMQ_URL: '${RABBITMQ_URL:-}'
+      COMMUNITY_NOTIFICATIONS_ENABLED: '${COMMUNITY_NOTIFICATIONS_ENABLED:-false}'
+      NOTIFICATIONS_BASE_URL: '${NOTIFICATIONS_BASE_URL:-}'
+    ports:
+      - '127.0.0.1:${COMMUNITY_HOST_PORT:-3001}:3001'
+    depends_on:
+      community-db:
+        condition: service_healthy
+      community-minio-init:
+        condition: service_completed_successfully
+      community-clamav:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+volumes:
+  community-postgres:
+  community-minio:
+  community-clamav-signatures:
+
+networks:
+  molitva:
+    external: true
+    name: '${MOLITVA_NETWORK_NAME:-molitva-backend}'

@@ -1,0 +1,611 @@
+const { randomBytes, createHash } = require('node:crypto');
+const prisma = require('../config/prisma');
+const { errors } = require('../errors/app-error');
+const v = require('../utils/validation');
+const { page, result } = require('../utils/pagination');
+const { groupContext, isActive, isOwner, requireGroupManager } = require('./access');
+const identityClient = require('../integrations/identity-client');
+const eventPublisher = require('../integrations/event-publisher');
+const attachments = require('./attachments-service');
+const { hasPermission } = require('../middleware/auth');
+const {
+  PUBLIC_GROUP_WHERE,
+  PUBLIC_GROUP_SELECT,
+  groupVisibilityWhere,
+  isActiveAuth,
+  mapGroup,
+  mapMember,
+  loadProfileMap,
+} = require('./public-content-policy');
+
+const GROUP_TYPES = ['PUBLIC', 'PRIVATE', 'INVITE_ONLY'];
+const MEMBER_ROLES = ['MEMBER', 'MODERATOR'];
+
+function cursorWhere(cursor, field = 'id') {
+  return cursor ? { [field]: { lt: cursor.id } } : {};
+}
+
+async function listPublicGroups(query) {
+  const pagination = page(query);
+  const q = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : '';
+  const groupType = query.type ? v.enumValue(query.type, 'type', GROUP_TYPES) : undefined;
+  if (groupType && groupType !== 'PUBLIC') return { items: [], nextCursor: null };
+  const rows = await prisma.group.findMany({
+    where: {
+      ...PUBLIC_GROUP_WHERE,
+      ...cursorWhere(pagination.cursor),
+      ...(q
+        ? {
+            OR: [{ name: { contains: q, mode: 'insensitive' } }, { description: { contains: q, mode: 'insensitive' } }],
+          }
+        : {}),
+    },
+    orderBy: [{ id: 'desc' }],
+    take: pagination.take,
+    select: PUBLIC_GROUP_SELECT,
+  });
+  const paged = result(rows, pagination.limit);
+  return { ...paged, items: paged.items.map((row) => mapGroup(row)) };
+}
+
+async function listMyGroups(actorUserId, query) {
+  const pagination = page(query);
+  const rows = await prisma.groupMember.findMany({
+    where: { userId: actorUserId, ...cursorWhere(pagination.cursor, 'groupId') },
+    orderBy: [{ groupId: 'desc' }],
+    take: pagination.take,
+    include: { group: true },
+  });
+  const normalized = rows.map((row) => ({
+    id: row.groupId,
+    membership: { role: row.role, status: row.status },
+    ...row.group,
+  }));
+  return result(normalized, pagination.limit);
+}
+
+async function getGroup(groupId, auth) {
+  const activeAuth = isActiveAuth(auth) ? auth : null;
+  const group = await prisma.group.findFirst({
+    where: { id: groupId, ...groupVisibilityWhere(activeAuth) },
+    select: {
+      ...PUBLIC_GROUP_SELECT,
+      ...(activeAuth
+        ? { members: { where: { userId: activeAuth.actorUserId }, select: { role: true, status: true }, take: 1 } }
+        : {}),
+    },
+  });
+  if (!group) throw errors.notFound();
+  const membership = activeAuth
+    ? group.members?.[0]
+      ? { role: group.members[0].role, status: group.members[0].status }
+      : null
+    : undefined;
+  return mapGroup(group, membership);
+}
+
+async function createGroup(actorUserId, body) {
+  v.object(body);
+  const data = {
+    name: v.string(body.name, 'name', { min: 1, max: 100 }),
+    description: v.string(body.description, 'description', { max: 5000, optional: true }),
+    groupType: v.enumValue(body.groupType ?? 'PUBLIC', 'groupType', GROUP_TYPES),
+    allowComments: body.allowComments == null ? true : v.boolean(body.allowComments, 'allowComments'),
+    createdByUserId: actorUserId,
+  };
+  const group = await prisma.$transaction(async (tx) => {
+    const created = await tx.group.create({ data });
+    await tx.groupMember.create({
+      data: { groupId: created.id, userId: actorUserId, role: 'OWNER', status: 'ACTIVE', joinedAt: new Date() },
+    });
+    await tx.groupMemberEvent.create({
+      data: {
+        groupId: created.id,
+        memberUserId: actorUserId,
+        actorUserId,
+        action: 'JOINED',
+        newRole: 'OWNER',
+        newStatus: 'ACTIVE',
+      },
+    });
+    await eventPublisher.record(tx, 'community.group.created.v1', {
+      groupId: String(created.id),
+      groupType: created.groupType,
+    });
+    return created;
+  });
+  return group;
+}
+
+async function updateGroup(groupId, actorUserId, body) {
+  v.object(body);
+  await requireGroupManager(prisma, groupId, { actorUserId, roles: new Set() }, true);
+  const data = {};
+  if ('name' in body) data.name = v.string(body.name, 'name', { min: 1, max: 100 });
+  if ('description' in body)
+    data.description = body.description == null ? null : v.string(body.description, 'description', { max: 5000 });
+  if ('groupType' in body) data.groupType = v.enumValue(body.groupType, 'groupType', GROUP_TYPES);
+  if ('allowComments' in body) data.allowComments = v.boolean(body.allowComments, 'allowComments');
+  if (!Object.keys(data).length) throw errors.badRequest('EMPTY_UPDATE', 'Нет полей для изменения');
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.group.update({ where: { id: groupId }, data });
+    await eventPublisher.record(tx, 'community.group.updated.v1', {
+      groupId: String(groupId),
+    });
+    return updated;
+  });
+}
+
+async function changeGroupStatus(groupId, auth, status, body = {}) {
+  v.object(body);
+  const admin = hasPermission(auth, 'community.groups.moderate');
+  await requireGroupManager(prisma, groupId, auth, !admin);
+  const current = await prisma.group.findUnique({ where: { id: groupId } });
+  if (!current) throw errors.notFound();
+  const allowed = {
+    ARCHIVED: ['ACTIVE'],
+    ACTIVE: ['ARCHIVED', 'SUSPENDED'],
+    DELETED: ['ACTIVE', 'ARCHIVED', 'SUSPENDED'],
+    SUSPENDED: ['ACTIVE'],
+  };
+  if (!allowed[status]?.includes(current.status))
+    throw errors.conflict('STATE_CONFLICT', 'Недопустимый переход статуса группы');
+  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    const changed = await tx.group.updateMany({
+      where: { id: groupId, status: current.status },
+      data: {
+        status,
+        statusChangedAt: now,
+        statusChangedByUserId: auth.actorUserId,
+        statusReason: body.reason == null ? null : v.reason(body.reason),
+        archivedAt: status === 'ARCHIVED' ? now : status === 'ACTIVE' ? null : current.archivedAt,
+        deletedAt: status === 'DELETED' ? now : current.deletedAt,
+      },
+    });
+    if (changed.count !== 1) throw errors.conflict('STATE_CONFLICT');
+    const updated = await tx.group.findUnique({ where: { id: groupId } });
+    await eventPublisher.record(
+      tx,
+      status === 'DELETED' ? 'community.group.deleted.v1' : 'community.group.updated.v1',
+      {
+        groupId: String(groupId),
+        status,
+      },
+    );
+    if (status === 'DELETED') await attachments.markGroupObjectsForCleanup(tx, groupId, 'group_deleted');
+    if (status === 'ACTIVE') await attachments.restoreGroupObjects(tx, groupId);
+    return updated;
+  });
+}
+
+async function getMembership(groupId, actorUserId) {
+  const group = await prisma.group.findUnique({ where: { id: groupId }, select: { id: true } });
+  if (!group) throw errors.notFound();
+  return prisma.groupMember.findUnique({ where: { groupId_userId: { groupId, userId: actorUserId } } });
+}
+
+async function joinGroup(groupId, actorUserId) {
+  const { group, member } = await groupContext(prisma, groupId, actorUserId);
+  if (!group || group.status !== 'ACTIVE') throw errors.notFound();
+  if (group.groupType !== 'PUBLIC')
+    throw errors.conflict('JOIN_NOT_ALLOWED', 'Для этой группы требуется заявка или приглашение');
+  if (member?.status === 'BLOCKED') throw errors.forbidden('MEMBERSHIP_BLOCKED', 'Участие заблокировано');
+  if (isActive(member)) return member;
+  const joinedAt = new Date();
+  const joined = await prisma.$transaction(async (tx) => {
+    const saved = await tx.groupMember.upsert({
+      where: { groupId_userId: { groupId, userId: actorUserId } },
+      create: { groupId, userId: actorUserId, role: 'MEMBER', status: 'ACTIVE', joinedAt },
+      update: {
+        role: 'MEMBER',
+        status: 'ACTIVE',
+        joinedAt,
+        leftAt: null,
+        statusChangedByUserId: actorUserId,
+        statusReason: null,
+      },
+    });
+    await tx.groupMemberEvent.create({
+      data: {
+        groupId,
+        memberUserId: actorUserId,
+        actorUserId,
+        action: 'JOINED',
+        previousStatus: member?.status,
+        newStatus: 'ACTIVE',
+        newRole: 'MEMBER',
+      },
+    });
+    await eventPublisher.record(tx, 'community.member.joined', {
+      groupId: String(groupId),
+      userId: String(actorUserId),
+    });
+    return saved;
+  });
+  return joined;
+}
+
+async function leaveGroup(groupId, actorUserId) {
+  const { group, member } = await groupContext(prisma, groupId, actorUserId);
+  if (!group || !isActive(member)) throw errors.notFound();
+  if (member.role === 'OWNER') throw errors.conflict('OWNER_CANNOT_LEAVE', 'Сначала передайте владение группой');
+  await prisma.$transaction(async (tx) => {
+    await tx.groupMember.update({
+      where: { groupId_userId: { groupId, userId: actorUserId } },
+      data: { status: 'LEFT', leftAt: new Date(), statusChangedByUserId: actorUserId },
+    });
+    await tx.groupMemberEvent.create({
+      data: {
+        groupId,
+        memberUserId: actorUserId,
+        actorUserId,
+        action: 'LEFT',
+        previousStatus: 'ACTIVE',
+        newStatus: 'LEFT',
+      },
+    });
+    await eventPublisher.record(tx, 'community.member.left', { groupId: String(groupId), userId: String(actorUserId) });
+  });
+}
+
+async function listMembers(groupId, auth, query) {
+  const { group, member } = await groupContext(prisma, groupId, auth.actorUserId);
+  if (!group || group.status !== 'ACTIVE' || (group.groupType !== 'PUBLIC' && !isActive(member)))
+    throw errors.notFound();
+  const pagination = page(query);
+  const rows = await prisma.groupMember.findMany({
+    where: { groupId, status: 'ACTIVE', ...cursorWhere(pagination.cursor, 'userId') },
+    orderBy: { userId: 'desc' },
+    take: pagination.take,
+    select: { userId: true, role: true },
+  });
+  const cursorRows = rows.map((row) => ({ ...row, id: row.userId }));
+  const paged = result(cursorRows, pagination.limit);
+  const profiles = await loadProfileMap(paged.items.map((row) => row.userId));
+  return { ...paged, items: paged.items.map((row) => mapMember(row, profiles)) };
+}
+
+async function listMemberEvents(groupId, auth, query) {
+  await requireGroupManager(prisma, groupId, auth);
+  const pagination = page(query);
+  const rows = await prisma.groupMemberEvent.findMany({
+    where: { groupId, ...cursorWhere(pagination.cursor) },
+    orderBy: { id: 'desc' },
+    take: pagination.take,
+  });
+  return result(rows, pagination.limit);
+}
+
+async function changeMemberRole(groupId, targetUserId, auth, role, reason) {
+  await requireGroupManager(prisma, groupId, auth, true);
+  role = v.enumValue(role, 'role', MEMBER_ROLES);
+  const target = await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId, userId: targetUserId } } });
+  if (!isActive(target) || target.role === 'OWNER') throw errors.notFound();
+  if (target.role === role) return target;
+  const updated = await prisma.$transaction(async (tx) => {
+    const value = await tx.groupMember.update({
+      where: { groupId_userId: { groupId, userId: targetUserId } },
+      data: { role },
+    });
+    await tx.groupMemberEvent.create({
+      data: {
+        groupId,
+        memberUserId: targetUserId,
+        actorUserId: auth.actorUserId,
+        action: 'ROLE_CHANGED',
+        previousRole: target.role,
+        newRole: role,
+        reason,
+      },
+    });
+    await eventPublisher.record(tx, 'community.member.role_changed', {
+      groupId: String(groupId),
+      userId: String(targetUserId),
+      role,
+    });
+    return value;
+  });
+  return updated;
+}
+
+async function changeMemberStatus(groupId, targetUserId, auth, status, reason) {
+  const { member: actor } = await requireGroupManager(prisma, groupId, auth);
+  const target = await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId, userId: targetUserId } } });
+  if (!target || target.role === 'OWNER' || targetUserId === auth.actorUserId) throw errors.notFound();
+  if (actor?.role === 'MODERATOR' && target.role !== 'MEMBER') throw errors.forbidden();
+  const actionMap = { BLOCKED: 'BLOCKED', ACTIVE: 'UNBLOCKED', REMOVED: 'REMOVED' };
+  if (!actionMap[status]) throw errors.badRequest('STATUS_INVALID', 'Недопустимый статус участника');
+  const updated = await prisma.$transaction(async (tx) => {
+    const value = await tx.groupMember.update({
+      where: { groupId_userId: { groupId, userId: targetUserId } },
+      data: {
+        status,
+        statusChangedByUserId: auth.actorUserId,
+        statusReason: reason,
+        leftAt: status === 'REMOVED' ? new Date() : null,
+      },
+    });
+    await tx.groupMemberEvent.create({
+      data: {
+        groupId,
+        memberUserId: targetUserId,
+        actorUserId: auth.actorUserId,
+        action: actionMap[status],
+        previousStatus: target.status,
+        newStatus: status,
+        reason,
+      },
+    });
+    await eventPublisher.record(tx, 'community.member.status_changed', {
+      groupId: String(groupId),
+      userId: String(targetUserId),
+      status,
+    });
+    return value;
+  });
+  return updated;
+}
+
+async function transferOwnership(groupId, targetUserId, auth, reason) {
+  const { member: owner } = await requireGroupManager(prisma, groupId, auth, true);
+  if (!isOwner(owner) || targetUserId === auth.actorUserId) throw errors.forbidden();
+  const target = await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId, userId: targetUserId } } });
+  if (!isActive(target))
+    throw errors.unprocessable('TARGET_NOT_ACTIVE_MEMBER', 'Новый владелец должен быть активным участником');
+  await prisma.$transaction(async (tx) => {
+    const changed = await tx.groupMember.updateMany({
+      where: { groupId, userId: auth.actorUserId, role: 'OWNER', status: 'ACTIVE' },
+      data: { role: 'MODERATOR' },
+    });
+    if (changed.count !== 1) throw errors.conflict('STATE_CONFLICT');
+    await tx.groupMember.update({
+      where: { groupId_userId: { groupId, userId: targetUserId } },
+      data: { role: 'OWNER' },
+    });
+    await tx.groupMemberEvent.create({
+      data: {
+        groupId,
+        memberUserId: targetUserId,
+        actorUserId: auth.actorUserId,
+        action: 'OWNERSHIP_TRANSFERRED',
+        previousRole: target.role,
+        newRole: 'OWNER',
+        reason,
+        metadata: { previousOwnerUserId: String(auth.actorUserId) },
+      },
+    });
+    await eventPublisher.record(tx, 'community.member.role_changed', {
+      groupId: String(groupId),
+      userId: String(targetUserId),
+      role: 'OWNER',
+    });
+  });
+}
+
+async function createJoinRequest(groupId, actorUserId, body) {
+  v.object(body);
+  const { group, member } = await groupContext(prisma, groupId, actorUserId);
+  if (!group || group.status !== 'ACTIVE') throw errors.notFound();
+  if (group.groupType !== 'PRIVATE')
+    throw errors.conflict('JOIN_REQUEST_NOT_ALLOWED', 'Заявка доступна только для закрытой группы');
+  if (isActive(member) || member?.status === 'BLOCKED')
+    throw errors.conflict('MEMBERSHIP_CONFLICT', 'Текущее состояние участия не позволяет создать заявку');
+  const pending = await prisma.groupJoinRequest.findFirst({
+    where: { groupId, userId: actorUserId, status: 'PENDING' },
+  });
+  if (pending) return pending;
+  return prisma.groupJoinRequest.create({
+    data: {
+      groupId,
+      userId: actorUserId,
+      requestMessage: v.string(body.requestMessage, 'requestMessage', { max: 1000, optional: true }),
+    },
+  });
+}
+
+async function listJoinRequests(groupId, auth, query) {
+  await requireGroupManager(prisma, groupId, auth);
+  const pagination = page(query);
+  const status = query.status
+    ? v.enumValue(query.status, 'status', ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'])
+    : 'PENDING';
+  const rows = await prisma.groupJoinRequest.findMany({
+    where: { groupId, status, ...cursorWhere(pagination.cursor) },
+    orderBy: { id: 'desc' },
+    take: pagination.take,
+  });
+  return result(rows, pagination.limit);
+}
+
+async function listMyJoinRequests(actorUserId, query) {
+  const pagination = page(query);
+  const rows = await prisma.groupJoinRequest.findMany({
+    where: { userId: actorUserId, ...cursorWhere(pagination.cursor) },
+    orderBy: { id: 'desc' },
+    take: pagination.take,
+    include: { group: true },
+  });
+  return result(rows, pagination.limit);
+}
+
+async function cancelJoinRequest(groupId, requestId, actorUserId) {
+  const request = await prisma.groupJoinRequest.findFirst({
+    where: { id: requestId, groupId, userId: actorUserId, status: 'PENDING' },
+  });
+  if (!request) throw errors.notFound();
+  return prisma.groupJoinRequest.update({ where: { id: requestId }, data: { status: 'CANCELLED' } });
+}
+
+async function reviewJoinRequest(groupId, requestId, auth, approved, reason) {
+  await requireGroupManager(prisma, groupId, auth);
+  const request = await prisma.groupJoinRequest.findFirst({ where: { id: requestId, groupId, status: 'PENDING' } });
+  if (!request) throw errors.notFound();
+  return prisma.$transaction(async (tx) => {
+    const changed = await tx.groupJoinRequest.updateMany({
+      where: { id: requestId, status: 'PENDING' },
+      data: {
+        status: approved ? 'APPROVED' : 'REJECTED',
+        reviewedByUserId: auth.actorUserId,
+        reviewedAt: new Date(),
+        reviewReason: reason,
+      },
+    });
+    if (changed.count !== 1) throw errors.conflict('STATE_CONFLICT');
+    const reviewed = await tx.groupJoinRequest.findUnique({ where: { id: requestId } });
+    if (approved) {
+      const existing = await tx.groupMember.findUnique({
+        where: { groupId_userId: { groupId, userId: request.userId } },
+      });
+      if (existing?.status === 'BLOCKED') throw errors.conflict('MEMBERSHIP_BLOCKED', 'Участник заблокирован');
+      await tx.groupMember.upsert({
+        where: { groupId_userId: { groupId, userId: request.userId } },
+        create: { groupId, userId: request.userId, status: 'ACTIVE', role: 'MEMBER', joinedAt: new Date() },
+        update: { status: 'ACTIVE', role: 'MEMBER', joinedAt: new Date(), leftAt: null },
+      });
+      await tx.groupMemberEvent.create({
+        data: {
+          groupId,
+          memberUserId: request.userId,
+          actorUserId: auth.actorUserId,
+          action: 'JOINED',
+          previousStatus: existing?.status,
+          newStatus: 'ACTIVE',
+          newRole: 'MEMBER',
+        },
+      });
+      await eventPublisher.record(tx, 'community.member.joined', {
+        groupId: String(groupId),
+        userId: String(request.userId),
+      });
+    }
+    return reviewed;
+  });
+}
+
+async function listInvitations(groupId, auth, query) {
+  await requireGroupManager(prisma, groupId, auth);
+  const pagination = page(query);
+  const rows = await prisma.groupInvitation.findMany({
+    where: { groupId, ...cursorWhere(pagination.cursor) },
+    orderBy: { id: 'desc' },
+    take: pagination.take,
+  });
+  return result(rows, pagination.limit);
+}
+
+async function createInvitation(groupId, auth, body) {
+  v.object(body);
+  await requireGroupManager(prisma, groupId, auth);
+  const invitedUserId = body.invitedUserId == null ? null : v.id(body.invitedUserId, 'invitedUserId');
+  if (invitedUserId) await identityClient.verifyUserAvailability(invitedUserId);
+  const token = randomBytes(32).toString('base64url');
+  const tokenHash = createHash('sha256').update(token).digest('hex');
+  const invitation = await prisma.groupInvitation.create({
+    data: {
+      groupId,
+      tokenHash,
+      invitedUserId,
+      createdByUserId: auth.actorUserId,
+      maxUses: v.integer(body.maxUses, 'maxUses', { min: 1, max: 10000, optional: true }),
+      expiresAt: v.date(body.expiresAt, 'expiresAt', true),
+    },
+  });
+  return { ...invitation, token };
+}
+
+async function revokeInvitation(groupId, invitationId, auth) {
+  await requireGroupManager(prisma, groupId, auth);
+  const invitation = await prisma.groupInvitation.findFirst({ where: { id: invitationId, groupId, revokedAt: null } });
+  if (!invitation) throw errors.notFound();
+  return prisma.groupInvitation.update({
+    where: { id: invitationId },
+    data: { revokedAt: new Date(), revokedByUserId: auth.actorUserId },
+  });
+}
+
+async function acceptInvitation(actorUserId, token) {
+  token = v.string(token, 'token', { min: 20, max: 500 });
+  const tokenHash = createHash('sha256').update(token).digest('hex');
+  return prisma.$transaction(async (tx) => {
+    const locked =
+      await tx.$queryRaw`SELECT id FROM community.group_invitations WHERE token_hash = ${tokenHash} FOR UPDATE`;
+    if (!locked.length) throw errors.notFound('INVITATION_NOT_FOUND', 'Приглашение не найдено');
+    const invitation = await tx.groupInvitation.findUnique({ where: { id: locked[0].id }, include: { group: true } });
+    if (
+      invitation.revokedAt ||
+      invitation.group.status !== 'ACTIVE' ||
+      (invitation.expiresAt && invitation.expiresAt <= new Date()) ||
+      (invitation.maxUses != null && invitation.useCount >= invitation.maxUses) ||
+      (invitation.invitedUserId && invitation.invitedUserId !== actorUserId)
+    ) {
+      throw errors.conflict('INVITATION_INVALID', 'Приглашение недействительно');
+    }
+    const member = await tx.groupMember.findUnique({
+      where: { groupId_userId: { groupId: invitation.groupId, userId: actorUserId } },
+    });
+    if (member?.status === 'BLOCKED') throw errors.forbidden('MEMBERSHIP_BLOCKED', 'Участие заблокировано');
+    await tx.groupInvitation.update({ where: { id: invitation.id }, data: { useCount: { increment: 1 } } });
+    const saved = await tx.groupMember.upsert({
+      where: { groupId_userId: { groupId: invitation.groupId, userId: actorUserId } },
+      create: {
+        groupId: invitation.groupId,
+        userId: actorUserId,
+        status: 'ACTIVE',
+        role: 'MEMBER',
+        joinedAt: new Date(),
+        invitedByUserId: invitation.createdByUserId,
+      },
+      update: {
+        status: 'ACTIVE',
+        role: 'MEMBER',
+        joinedAt: new Date(),
+        leftAt: null,
+        invitedByUserId: invitation.createdByUserId,
+      },
+    });
+    await tx.groupMemberEvent.create({
+      data: {
+        groupId: invitation.groupId,
+        memberUserId: actorUserId,
+        actorUserId,
+        action: 'JOINED',
+        previousStatus: member?.status,
+        newStatus: 'ACTIVE',
+        newRole: 'MEMBER',
+        metadata: { invitationId: String(invitation.id) },
+      },
+    });
+    await eventPublisher.record(tx, 'community.member.joined', {
+      groupId: String(invitation.groupId),
+      userId: String(actorUserId),
+    });
+    return saved;
+  });
+}
+
+module.exports = {
+  listPublicGroups,
+  listMyGroups,
+  getGroup,
+  createGroup,
+  updateGroup,
+  changeGroupStatus,
+  getMembership,
+  joinGroup,
+  leaveGroup,
+  listMembers,
+  listMemberEvents,
+  changeMemberRole,
+  changeMemberStatus,
+  transferOwnership,
+  createJoinRequest,
+  listJoinRequests,
+  listMyJoinRequests,
+  cancelJoinRequest,
+  reviewJoinRequest,
+  listInvitations,
+  createInvitation,
+  revokeInvitation,
+  acceptInvitation,
+};

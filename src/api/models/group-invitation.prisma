@@ -1,0 +1,19 @@
+model GroupInvitation {
+  id              BigInt    @id @default(autoincrement()) @db.BigInt
+  groupId         BigInt    @map("group_id") @db.BigInt
+  tokenHash       String    @unique @map("token_hash") @db.Char(64)
+  invitedUserId   BigInt?   @map("invited_user_id") @db.BigInt
+  createdByUserId BigInt    @map("created_by_user_id") @db.BigInt
+  maxUses         Int?      @map("max_uses")
+  useCount        Int       @default(0) @map("use_count")
+  expiresAt       DateTime? @map("expires_at") @db.Timestamptz(6)
+  revokedByUserId BigInt?   @map("revoked_by_user_id") @db.BigInt
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "fk_community_group_invitations_group")
+
+  @@index([invitedUserId, createdAt(sort: Desc)], map: "idx_community_group_invitations_user")
+  @@map("group_invitations")
+  @@schema("community")
+}
