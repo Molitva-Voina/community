@@ -4,6 +4,7 @@ services:
     environment:
       NODE_ENV: production
       DOCKER: ${DOCKER:?DOCKER must be true or false}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS}
       DATABASE_URL: postgresql://community:${COMMUNITY_POSTGRES_PASSWORD:?set COMMUNITY_POSTGRES_PASSWORD}@community-db:5432/community?schema=community
       IDENTITY_BASE_URL: ${IDENTITY_BASE_URL:?set IDENTITY_BASE_URL}
       IDENTITY_ACCESS_JWKS_URL: ${IDENTITY_ACCESS_JWKS_URL:?set IDENTITY_ACCESS_JWKS_URL}
