@@ -11,6 +11,8 @@ const PUBLIC_GROUP_SELECT = Object.freeze({
   name: true,
   description: true,
   groupType: true,
+  timezone: true,
+  churchAccountUserId: true,
   createdAt: true,
   updatedAt: true,
   _count: {
@@ -94,6 +96,8 @@ function mapGroup(row, membership = undefined) {
     name: row.name,
     description: row.description ?? null,
     groupType: row.groupType,
+    timezone: row.timezone ?? null,
+    isChurchCommunity: row.churchAccountUserId != null,
     avatarUrl: null,
     coverUrl: null,
     memberCount: row._count?.members ?? 0,

@@ -3,6 +3,8 @@ model Group {
   groupType             GroupType   @default(PUBLIC) @map("group_type")
   status                GroupStatus @default(ACTIVE)
   createdByUserId       BigInt      @map("created_by_user_id") @db.BigInt
+  churchAccountUserId   BigInt?     @unique(map: "uq_community_groups_church_account") @map("church_account_user_id") @db.BigInt
+  timezone              String?     @db.VarChar(255)
   name                  String      @db.VarChar(100)
   description           String?
   allowComments         Boolean     @default(true) @map("allow_comments")

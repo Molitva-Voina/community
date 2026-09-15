@@ -147,6 +147,7 @@ enum ModerationAction {
   UNBLOCK        @map("unblock")
   REMOVE_MEMBER  @map("remove_member")
   CHANGE_ROLE    @map("change_role")
+  CHANGE_TIMEZONE @map("change_timezone")
   RESOLVE_REPORT @map("resolve_report")
   REJECT_REPORT  @map("reject_report")
 

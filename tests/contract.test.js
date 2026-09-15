@@ -3,6 +3,40 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { generateKeyPairSync, sign } = require('node:crypto');
 const settings = require('../src/config/settings');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const read = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+
+test('phase-one contract disables public groups and restricts destructive moderation', () => {
+  const groupsRoute = read('src/api/routes/groups.js');
+  const adminRoute = read('src/api/routes/admin.js');
+  const postsService = read('src/services/posts-service.js');
+  const groupModel = read('src/api/models/group.prisma');
+
+  assert.match(groupsRoute, /GROUP_CREATION_DISABLED/);
+  assert.match(adminRoute, /community\.groups\.create/);
+  assert.match(postsService, /isOwner\(context\.member\).*community\.content\.delete_any/s);
+  assert.match(groupModel, /churchAccountUserId\s+BigInt\?\s+@unique/);
+});
+
+test('prayer schedule timezone contract is validated, public and audited', () => {
+  const groupModel = read('src/api/models/group.prisma');
+  const enums = read('src/api/models/enums.prisma');
+  const migration = read('src/api/models/migrations/20260916000000_prayer_schedule_timezone/migration.sql');
+  const groupsService = read('src/services/groups-service.js');
+  const adminRoute = read('src/api/routes/admin.js');
+  const publicPolicy = read('src/services/public-content-policy.js');
+
+  assert.match(groupModel, /timezone\s+String\?\s+@db\.VarChar\(255\)/);
+  assert.match(enums, /CHANGE_TIMEZONE\s+@map\("change_timezone"\)/);
+  assert.match(migration, /CHECK \("church_account_user_id" IS NULL OR "timezone" IS NOT NULL\) NOT VALID/);
+  assert.match(groupsService, /v\.timezone\(body\.timezone\)/);
+  assert.match(groupsService, /action: 'CHANGE_TIMEZONE'/);
+  assert.match(adminRoute, /\/admin\/groups\/:groupId\/timezone/);
+  assert.match(publicPolicy, /timezone: row\.timezone \?\? null/);
+  assert.doesNotMatch(publicPolicy, /churchAccountUserId:\s*row\.churchAccountUserId/);
+});
 
 function listen(handler) {
   const server = http.createServer(handler);

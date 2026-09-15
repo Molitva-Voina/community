@@ -75,4 +75,14 @@ function reason(value, field = 'reason') {
   return string(value, field, { min: 1, max: 5000 });
 }
 
-module.exports = { object, string, boolean, enumValue, id, integer, date, checksum, reason, fail };
+function timezone(value, field = 'timezone') {
+  const candidate = string(value, field, { min: 1, max: 255 });
+  if (/^[+-]\d{2}(?::?\d{2})?$/.test(candidate)) fail(field, 'Ожидается идентификатор часового пояса IANA');
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: candidate }).resolvedOptions().timeZone;
+  } catch {
+    fail(field, 'Ожидается идентификатор часового пояса IANA');
+  }
+}
+
+module.exports = { object, string, boolean, enumValue, id, integer, date, checksum, reason, timezone, fail };

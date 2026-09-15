@@ -220,6 +220,29 @@ test('validation enforces IDs, enums, text lengths and service fields', () => {
     (error) => error.statusCode === 422,
   );
   assert.equal(v.checksum('a'.repeat(64)), 'a'.repeat(64));
+  assert.equal(v.timezone('Europe/Moscow'), 'Europe/Moscow');
+  assert.throws(
+    () => v.timezone('+03:00'),
+    (error) => error.code === 'VALIDATION_FAILED',
+  );
+});
+
+test('public group DTO exposes schedule timezone without leaking church account ID', () => {
+  const date = new Date('2026-09-16T00:00:00.000Z');
+  const mapped = policy.mapGroup({
+    id: 7n,
+    name: 'Храм',
+    description: null,
+    groupType: 'PUBLIC',
+    timezone: 'Europe/Moscow',
+    churchAccountUserId: 42n,
+    createdAt: date,
+    updatedAt: date,
+    _count: { members: 1, posts: 0 },
+  });
+  assert.equal(mapped.timezone, 'Europe/Moscow');
+  assert.equal(mapped.isChurchCommunity, true);
+  assert.equal('churchAccountUserId' in mapped, false);
 });
 
 test('report targets map to exactly one storage column', () => {

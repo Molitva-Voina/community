@@ -30,6 +30,9 @@ test('health and OpenAPI endpoints expose stable contracts', async (t) => {
   );
   assert.deepEqual(document.paths['/v1/groups/{groupId}/members'].get.security, [{ bearerAuth: [] }]);
   assert.ok(document.components.schemas.PublicGroup);
+  assert.ok(document.paths['/v1/admin/groups/{groupId}/timezone'].patch);
+  assert.ok(document.components.schemas.PublicGroup.required.includes('timezone'));
+  assert.deepEqual(document.components.schemas.AdminTimezoneUpdateRequest.required, ['timezone', 'reason']);
   const membersResponse = await fetch(`${base}/v1/groups/1/members`);
   assert.equal(membersResponse.status, 401);
   assert.equal((await membersResponse.json()).error.code, 'AUTH_REQUIRED');

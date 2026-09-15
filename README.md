@@ -4,6 +4,45 @@ Community управляет группами, участниками, публ�
 единственным источником истины о состоянии аккаунта, а Community хранит только версионированную локальную проекцию,
 полученную через очередь RabbitMQ `community.identity-events`.
 
+## Первый запуск: сообщества храмов
+
+В первом релизе пользователи могут просматривать и вступать только в уже подготовленные сообщества. Публичный
+`POST /v1/groups` отключён и возвращает `403 GROUP_CREATION_DISABLED`. Администратор с permission
+`community.groups.create` создаёт сообщество через `POST /v1/admin/groups` и передаёт `ownerUserId` подтверждённого
+аккаунта `CHURCH`; один храмовый аккаунт может быть связан только с одним сообществом. Его активное membership
+создаётся с ролью `OWNER`, а передача владения таким сообществом в первом релизе запрещена. При создании обязательно
+передаётся подтверждённый IANA timezone (например, `Europe/Moscow`). Публичная карточка возвращает `timezone` и
+`isChurchCommunity`, но никогда не возвращает `churchAccountUserId`.
+
+Владелец храмового сообщества меняет timezone через `PATCH /v1/groups/:groupId`. Администратор с permission
+`community.groups.moderate` использует `PATCH /v1/admin/groups/:groupId/timezone` и обязан передать безопасную причину
+изменения. Каждое фактическое изменение сохраняется в `moderation_events` с действием `CHANGE_TIMEZONE`; изменение
+зоны не пересчитывает UTC-моменты сессий в Prayer.
+
+### Контролируемый backfill timezone
+
+Миграция `20260916000000_prayer_schedule_timezone` не назначает существующим храмам произвольный timezone. Она
+добавляет nullable-колонку и `NOT VALID` check constraint: новые храмовые сообщества обязаны иметь timezone, а
+существующие записи можно подтвердить через административный endpoint. Перед валидацией constraint оператор должен
+проверить остаток:
+
+```sql
+SELECT id, church_account_user_id
+FROM community.groups
+WHERE church_account_user_id IS NOT NULL AND timezone IS NULL;
+```
+
+После подтверждения всех значений constraint фиксируется отдельным наблюдаемым deployment-шагом:
+
+```sql
+ALTER TABLE community.groups VALIDATE CONSTRAINT chk_community_church_group_timezone;
+```
+
+Посты, комментарии и direct conversations используют существующие модели и маршруты. Автор удаляет собственный
+пост или комментарий; чужой материал может удалить только `OWNER` соответствующего сообщества либо администратор с
+`community.content.delete_any`. Роль `MODERATOR` и системная роль `content_moderator` этого destructive permission не
+получают.
+
 ## Локальный запуск
 
 Скопируйте `.env.example`, настройте PostgreSQL и служебные credentials, затем установите зависимости, примените

@@ -1,6 +1,7 @@
 const express = require('express');
 const moderation = require('../../services/moderation-service');
 const conversations = require('../../services/conversations-service');
+const groups = require('../../services/groups-service');
 const { authenticate, requirePermission } = require('../../middleware/auth');
 const asyncHandler = require('../../utils/async-handler');
 const { success } = require('../../utils/json');
@@ -18,10 +19,24 @@ router.get(
     ok(res, req, data.items, { nextCursor: data.nextCursor });
   }),
 );
+router.post(
+  '/admin/groups',
+  requirePermission('community.groups.create'),
+  asyncHandler(async (req, res) =>
+    res.status(201).json(success(req, await groups.createChurchGroup(req.auth, req.body))),
+  ),
+);
 router.get(
   '/admin/groups/:groupId',
   requirePermission('community.groups.read'),
   asyncHandler(async (req, res) => ok(res, req, await moderation.getAdminGroup(v.id(req.params.groupId, 'groupId')))),
+);
+router.patch(
+  '/admin/groups/:groupId/timezone',
+  requirePermission('community.groups.moderate'),
+  asyncHandler(async (req, res) =>
+    ok(res, req, await groups.updateGroupTimezoneByAdmin(v.id(req.params.groupId, 'groupId'), req.auth, req.body)),
+  ),
 );
 
 const groupActions = [

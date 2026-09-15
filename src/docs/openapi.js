@@ -5,7 +5,7 @@ const endpointRows = [
   ['post', '/internal/v1/events/identity', 'Применить событие блокировки, удаления или восстановления пользователя'],
   ['get', '/v1/groups', 'Каталог публичных групп'],
   ['get', '/v1/groups/my', 'Мои группы'],
-  ['post', '/v1/groups', 'Создать группу'],
+  ['post', '/v1/groups', 'Создание группы отключено на первом этапе'],
   ['get', '/v1/groups/{groupId}', 'Карточка группы'],
   ['patch', '/v1/groups/{groupId}', 'Изменить группу'],
   ['delete', '/v1/groups/{groupId}', 'Удалить группу'],
@@ -84,7 +84,9 @@ const endpointRows = [
   ['get', '/v1/reports/my', 'Мои жалобы'],
   ['get', '/v1/reports/{reportId}', 'Получить жалобу'],
   ['get', '/v1/admin/groups', 'Административный список групп'],
+  ['post', '/v1/admin/groups', 'Создать и привязать сообщество храма'],
   ['get', '/v1/admin/groups/{groupId}', 'Полная карточка группы'],
+  ['patch', '/v1/admin/groups/{groupId}/timezone', 'Подтвердить часовой пояс сообщества храма'],
   ['post', '/v1/admin/groups/{groupId}/suspend', 'Приостановить группу'],
   ['post', '/v1/admin/groups/{groupId}/unsuspend', 'Снять приостановку'],
   ['post', '/v1/admin/groups/{groupId}/archive', 'Архивировать группу'],
@@ -148,6 +150,11 @@ const responseItemSchemas = new Map([
   ['get /v1/posts/{postId}/comments', ['PublicComment', true]],
   ['get /v1/groups/{groupId}/members', ['PublicMember', true]],
 ]);
+const requestItemSchemas = new Map([
+  ['post /v1/admin/groups', 'ChurchGroupCreateRequest'],
+  ['patch /v1/groups/{groupId}', 'GroupUpdateRequest'],
+  ['patch /v1/admin/groups/{groupId}/timezone', 'AdminTimezoneUpdateRequest'],
+]);
 
 function successSchema(method, path) {
   const match = responseItemSchemas.get(`${method} ${path}`);
@@ -168,6 +175,7 @@ function successSchema(method, path) {
 const paths = {};
 for (const [method, path, summary] of endpointRows) {
   const identityCallback = identityCallbackOperations.has(`${method} ${path}`);
+  const requestItemSchema = requestItemSchemas.get(`${method} ${path}`);
   const parameters = [...path.matchAll(/\{([^}]+)\}/g)].map((match) => ({
     name: match[1],
     in: 'path',
@@ -223,7 +231,9 @@ for (const [method, path, summary] of endpointRows) {
                     ? { $ref: '#/components/schemas/UploadRequest' }
                     : confirmOperations.has(`${method} ${path}`)
                       ? { $ref: '#/components/schemas/UploadConfirm' }
-                      : { type: 'object', additionalProperties: true },
+                      : requestItemSchema
+                        ? { $ref: `#/components/schemas/${requestItemSchema}` }
+                        : { type: 'object', additionalProperties: true },
                   example: uploadOperations.has(`${method} ${path}`)
                     ? {
                         originalName: 'photo.jpg',
@@ -233,7 +243,13 @@ for (const [method, path, summary] of endpointRows) {
                       }
                     : confirmOperations.has(`${method} ${path}`)
                       ? { uploadSessionId: '550e8400-e29b-41d4-a716-446655440000' }
-                      : { reason: 'Нарушение правил' },
+                      : requestItemSchema === 'ChurchGroupCreateRequest'
+                        ? { ownerUserId: '42', name: 'Храм святителя Николая', timezone: 'Europe/Moscow' }
+                        : requestItemSchema === 'GroupUpdateRequest'
+                          ? { timezone: 'Europe/Moscow' }
+                          : requestItemSchema === 'AdminTimezoneUpdateRequest'
+                            ? { timezone: 'Europe/Moscow', reason: 'confirmed_by_church_administrator' }
+                            : { reason: 'Нарушение правил' },
                 },
               },
             },
@@ -362,6 +378,8 @@ module.exports = {
           'name',
           'description',
           'groupType',
+          'timezone',
+          'isChurchCommunity',
           'avatarUrl',
           'coverUrl',
           'memberCount',
@@ -374,12 +392,51 @@ module.exports = {
           name: { type: 'string' },
           description: { type: ['string', 'null'] },
           groupType: { const: 'PUBLIC' },
+          timezone: {
+            type: ['string', 'null'],
+            maxLength: 255,
+            description: 'IANA timezone; обязательно для сообщества храма',
+            example: 'Europe/Moscow',
+          },
+          isChurchCommunity: { type: 'boolean' },
           avatarUrl: { type: ['string', 'null'], format: 'uri' },
           coverUrl: { type: ['string', 'null'], format: 'uri' },
           memberCount: { type: 'integer', minimum: 0 },
           postCount: { type: 'integer', minimum: 0 },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      ChurchGroupCreateRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['ownerUserId', 'name', 'timezone'],
+        properties: {
+          ownerUserId: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          name: { type: 'string', minLength: 1, maxLength: 100 },
+          description: { type: 'string', maxLength: 5000 },
+          allowComments: { type: 'boolean', default: true },
+          timezone: { type: 'string', maxLength: 255, example: 'Europe/Moscow' },
+        },
+      },
+      GroupUpdateRequest: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 100 },
+          description: { type: ['string', 'null'], maxLength: 5000 },
+          groupType: { enum: ['PUBLIC', 'PRIVATE', 'INVITE_ONLY'] },
+          allowComments: { type: 'boolean' },
+          timezone: { type: 'string', maxLength: 255, example: 'Europe/Moscow' },
+        },
+      },
+      AdminTimezoneUpdateRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['timezone', 'reason'],
+        properties: {
+          timezone: { type: 'string', maxLength: 255, example: 'Europe/Moscow' },
+          reason: { type: 'string', minLength: 1, maxLength: 5000 },
         },
       },
       PublicAttachment: {

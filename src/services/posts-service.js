@@ -2,7 +2,7 @@ const prisma = require('../config/prisma');
 const { errors } = require('../errors/app-error');
 const v = require('../utils/validation');
 const { page, result } = require('../utils/pagination');
-const { isManager, requireGroupVisible, requireGroupMember } = require('./access');
+const { isOwner, requireGroupVisible, requireGroupMember } = require('./access');
 const { hasPermission } = require('../middleware/auth');
 const eventPublisher = require('../integrations/event-publisher');
 const attachmentsService = require('./attachments-service');
@@ -97,7 +97,7 @@ async function changePostStatus(postId, auth, status, reason) {
   const post = await prisma.post.findUnique({ where: { id: postId } });
   if (!post) throw errors.notFound();
   const context = await requireGroupVisible(prisma, post.groupId, auth);
-  const canModerate = isManager(context.member) || hasPermission(auth, 'community.content.moderate');
+  const canModerate = isOwner(context.member) || hasPermission(auth, 'community.content.delete_any');
   if (status === 'DELETED' && post.authorUserId !== auth.actorUserId && !canModerate) throw errors.notFound();
   if (status === 'PUBLISHED' && !canModerate) throw errors.notFound();
   if (post.status === status) return post;
@@ -183,7 +183,7 @@ async function changeCommentStatus(commentId, auth, status, reason) {
   const comment = await prisma.postComment.findUnique({ where: { id: commentId }, include: { post: true } });
   if (!comment) throw errors.notFound();
   const context = await requireGroupVisible(prisma, comment.post.groupId, auth);
-  const canModerate = isManager(context.member) || hasPermission(auth, 'community.content.moderate');
+  const canModerate = isOwner(context.member) || hasPermission(auth, 'community.content.delete_any');
   if (status === 'DELETED' && comment.authorUserId !== auth.actorUserId && !canModerate) throw errors.notFound();
   if (status === 'PUBLISHED' && !canModerate) throw errors.notFound();
   const now = new Date();

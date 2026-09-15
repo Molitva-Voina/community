@@ -117,21 +117,120 @@ async function createGroup(actorUserId, body) {
   return group;
 }
 
+async function createChurchGroup(auth, body) {
+  v.object(body);
+  const ownerUserId = v.id(body.ownerUserId, 'ownerUserId');
+  const timezone = v.timezone(body.timezone);
+  const owner = await identityClient.verifyUserAvailability(ownerUserId);
+  if (owner.accountKind !== 'CHURCH' || owner.reviewStatus !== 'APPROVED') {
+    throw errors.unprocessable(
+      'CHURCH_OWNER_REQUIRED',
+      'Владельцем сообщества первого запуска может быть только подтверждённый аккаунт храма',
+    );
+  }
+  const existing = await prisma.group.findFirst({
+    where: { churchAccountUserId: ownerUserId, deletedAt: null },
+    select: { id: true },
+  });
+  if (existing) {
+    throw errors.conflict('CHURCH_COMMUNITY_EXISTS', 'К аккаунту храма уже привязано сообщество');
+  }
+  const data = {
+    name: v.string(body.name, 'name', { min: 1, max: 100 }),
+    description: v.string(body.description, 'description', { max: 5000, optional: true }),
+    groupType: 'PUBLIC',
+    allowComments: body.allowComments == null ? true : v.boolean(body.allowComments, 'allowComments'),
+    createdByUserId: auth.actorUserId,
+    churchAccountUserId: ownerUserId,
+    timezone,
+  };
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.group.create({ data });
+    await tx.groupMember.create({
+      data: { groupId: created.id, userId: ownerUserId, role: 'OWNER', status: 'ACTIVE', joinedAt: new Date() },
+    });
+    await tx.groupMemberEvent.create({
+      data: {
+        groupId: created.id,
+        memberUserId: ownerUserId,
+        actorUserId: auth.actorUserId,
+        action: 'JOINED',
+        newRole: 'OWNER',
+        newStatus: 'ACTIVE',
+        metadata: { provisioning: 'phase_one_church_community' },
+      },
+    });
+    await eventPublisher.record(tx, 'community.group.created.v1', {
+      groupId: String(created.id),
+      groupType: created.groupType,
+    });
+    return created;
+  });
+}
+
 async function updateGroup(groupId, actorUserId, body) {
   v.object(body);
-  await requireGroupManager(prisma, groupId, { actorUserId, roles: new Set() }, true);
+  const { group } = await requireGroupManager(prisma, groupId, { actorUserId, roles: new Set() }, true);
   const data = {};
   if ('name' in body) data.name = v.string(body.name, 'name', { min: 1, max: 100 });
   if ('description' in body)
     data.description = body.description == null ? null : v.string(body.description, 'description', { max: 5000 });
   if ('groupType' in body) data.groupType = v.enumValue(body.groupType, 'groupType', GROUP_TYPES);
   if ('allowComments' in body) data.allowComments = v.boolean(body.allowComments, 'allowComments');
+  if ('timezone' in body) {
+    if (!group.churchAccountUserId) {
+      throw errors.unprocessable(
+        'CHURCH_COMMUNITY_REQUIRED',
+        'Часовой пояс расписания доступен только сообществу храма',
+      );
+    }
+    data.timezone = v.timezone(body.timezone);
+  }
   if (!Object.keys(data).length) throw errors.badRequest('EMPTY_UPDATE', 'Нет полей для изменения');
   return prisma.$transaction(async (tx) => {
     const updated = await tx.group.update({ where: { id: groupId }, data });
+    if (data.timezone && data.timezone !== group.timezone) {
+      await tx.moderationEvent.create({
+        data: {
+          targetType: 'GROUP',
+          targetId: groupId,
+          actorUserId,
+          action: 'CHANGE_TIMEZONE',
+          reason: 'owner_update',
+          metadata: { previousTimezone: group.timezone, newTimezone: data.timezone, source: 'owner' },
+        },
+      });
+    }
     await eventPublisher.record(tx, 'community.group.updated.v1', {
       groupId: String(groupId),
     });
+    return updated;
+  });
+}
+
+async function updateGroupTimezoneByAdmin(groupId, auth, body) {
+  v.object(body);
+  const timezone = v.timezone(body.timezone);
+  const reason = v.reason(body.reason);
+  const group = await prisma.group.findUnique({ where: { id: groupId } });
+  if (!group) throw errors.notFound();
+  if (!group.churchAccountUserId) {
+    throw errors.unprocessable('CHURCH_COMMUNITY_REQUIRED', 'Часовой пояс расписания доступен только сообществу храма');
+  }
+  if (group.timezone === timezone) return group;
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.group.update({ where: { id: groupId }, data: { timezone } });
+    await tx.moderationEvent.create({
+      data: {
+        targetType: 'GROUP',
+        targetId: groupId,
+        actorUserId: auth.actorUserId,
+        action: 'CHANGE_TIMEZONE',
+        reason,
+        metadata: { previousTimezone: group.timezone, newTimezone: timezone, source: 'admin' },
+      },
+    });
+    await eventPublisher.record(tx, 'community.group.updated.v1', { groupId: String(groupId) });
     return updated;
   });
 }
@@ -350,6 +449,13 @@ async function changeMemberStatus(groupId, targetUserId, auth, status, reason) {
 async function transferOwnership(groupId, targetUserId, auth, reason) {
   const { member: owner } = await requireGroupManager(prisma, groupId, auth, true);
   if (!isOwner(owner) || targetUserId === auth.actorUserId) throw errors.forbidden();
+  const group = await prisma.group.findUnique({ where: { id: groupId }, select: { churchAccountUserId: true } });
+  if (group?.churchAccountUserId) {
+    throw errors.conflict(
+      'CHURCH_COMMUNITY_OWNERSHIP_FIXED',
+      'Владелец сообщества храма меняется только через административное переподключение аккаунта',
+    );
+  }
   const target = await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId, userId: targetUserId } } });
   if (!isActive(target))
     throw errors.unprocessable('TARGET_NOT_ACTIVE_MEMBER', 'Новый владелец должен быть активным участником');
@@ -589,7 +695,9 @@ module.exports = {
   listMyGroups,
   getGroup,
   createGroup,
+  createChurchGroup,
   updateGroup,
+  updateGroupTimezoneByAdmin,
   changeGroupStatus,
   getMembership,
   joinGroup,
