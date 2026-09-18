@@ -5,7 +5,7 @@ const endpointRows = [
   ['post', '/internal/v1/events/identity', 'Применить событие блокировки, удаления или восстановления пользователя'],
   ['get', '/v1/groups', 'Каталог публичных групп'],
   ['get', '/v1/groups/my', 'Мои группы'],
-  ['post', '/v1/groups', 'Создание группы отключено на первом этапе'],
+  ['post', '/v1/groups', 'Создать сообщество храма или священнослужителя'],
   ['get', '/v1/groups/{groupId}', 'Карточка группы'],
   ['patch', '/v1/groups/{groupId}', 'Изменить группу'],
   ['delete', '/v1/groups/{groupId}', 'Удалить группу'],
@@ -151,6 +151,7 @@ const responseItemSchemas = new Map([
   ['get /v1/groups/{groupId}/members', ['PublicMember', true]],
 ]);
 const requestItemSchemas = new Map([
+  ['post /v1/groups', 'ReligiousCommunityCreateRequest'],
   ['post /v1/admin/groups', 'ChurchGroupCreateRequest'],
   ['patch /v1/groups/{groupId}', 'GroupUpdateRequest'],
   ['patch /v1/admin/groups/{groupId}/timezone', 'AdminTimezoneUpdateRequest'],
@@ -243,13 +244,15 @@ for (const [method, path, summary] of endpointRows) {
                       }
                     : confirmOperations.has(`${method} ${path}`)
                       ? { uploadSessionId: '550e8400-e29b-41d4-a716-446655440000' }
-                      : requestItemSchema === 'ChurchGroupCreateRequest'
-                        ? { ownerUserId: '42', name: 'Храм святителя Николая', timezone: 'Europe/Moscow' }
-                        : requestItemSchema === 'GroupUpdateRequest'
-                          ? { timezone: 'Europe/Moscow' }
-                          : requestItemSchema === 'AdminTimezoneUpdateRequest'
-                            ? { timezone: 'Europe/Moscow', reason: 'confirmed_by_church_administrator' }
-                            : { reason: 'Нарушение правил' },
+                      : requestItemSchema === 'ReligiousCommunityCreateRequest'
+                        ? { name: 'Приходское сообщество', groupType: 'PUBLIC', timezone: 'Europe/Moscow' }
+                        : requestItemSchema === 'ChurchGroupCreateRequest'
+                          ? { ownerUserId: '42', name: 'Храм святителя Николая', timezone: 'Europe/Moscow' }
+                          : requestItemSchema === 'GroupUpdateRequest'
+                            ? { timezone: 'Europe/Moscow' }
+                            : requestItemSchema === 'AdminTimezoneUpdateRequest'
+                              ? { timezone: 'Europe/Moscow', reason: 'confirmed_by_church_administrator' }
+                              : { reason: 'Нарушение правил' },
                 },
               },
             },
@@ -417,6 +420,27 @@ module.exports = {
           description: { type: 'string', maxLength: 5000 },
           allowComments: { type: 'boolean', default: true },
           timezone: { type: 'string', maxLength: 255, example: 'Europe/Moscow' },
+        },
+      },
+      ReligiousCommunityCreateRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name'],
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 100 },
+          description: { type: 'string', maxLength: 5000 },
+          groupType: {
+            enum: ['PUBLIC', 'PRIVATE', 'INVITE_ONLY'],
+            default: 'PUBLIC',
+            description: 'Для аккаунта храма сервер всегда использует PUBLIC',
+          },
+          allowComments: { type: 'boolean', default: true },
+          timezone: {
+            type: 'string',
+            maxLength: 255,
+            description: 'IANA timezone, обязательный для аккаунта храма и не используемый для священнослужителя',
+            example: 'Europe/Moscow',
+          },
         },
       },
       GroupUpdateRequest: {

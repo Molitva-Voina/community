@@ -15,6 +15,8 @@ const { bearerToken } = require('../src/middleware/identity-callback-auth');
 const { assertSafePayload, envelope } = require('../src/integrations/event-publisher');
 const { parseEnvelope } = require('../src/integrations/identity-event-consumer');
 const { detectMime, uploadInput } = require('../src/services/attachments-service');
+const { communityCreationMode } = require('../src/services/groups-service');
+const { requireGroupManager } = require('../src/services/access');
 
 test('canonical direct pair is independent of user order', () => {
   assert.deepEqual(canonicalUserPair(9n, 2n), { userLowId: 2n, userHighId: 9n });
@@ -40,6 +42,44 @@ test('permission matrix requires active status and never trusts a role name', ()
   assert.equal(hasPermission(auth(['admin'], []), 'anything'), false);
   assert.equal(hasPermission(auth([], ['*'], 'BLOCKED'), 'anything'), false);
   assert.equal(hasPermission(auth(['user'], []), 'community.groups.read'), false);
+});
+
+test('only approved religious accounts or an explicit permission can create communities', () => {
+  const auth = (permissions = []) => ({
+    accountStatus: 'ACTIVE',
+    permissions: new Set(permissions),
+  });
+  assert.equal(
+    communityCreationMode(auth(), { accountKind: 'CHURCH', reviewStatus: 'APPROVED' }),
+    'CHURCH_SELF_SERVICE',
+  );
+  assert.equal(
+    communityCreationMode(auth(), { accountKind: 'CLERGY', reviewStatus: 'APPROVED' }),
+    'CLERGY_SELF_SERVICE',
+  );
+  assert.equal(communityCreationMode(auth(), { accountKind: 'CLERGY', reviewStatus: 'PENDING' }), null);
+  assert.equal(communityCreationMode(auth(), { accountKind: 'LAYPERSON', reviewStatus: 'APPROVED' }), null);
+  assert.equal(
+    communityCreationMode(auth(['community.groups.create']), {
+      accountKind: 'LAYPERSON',
+      reviewStatus: 'APPROVED',
+    }),
+    'PRIVILEGED',
+  );
+});
+
+test('global moderation permission grants management independently of membership', async () => {
+  const group = { id: 7n, status: 'ACTIVE' };
+  const db = {
+    group: { findUnique: async () => group },
+    groupMember: { findUnique: async () => null },
+  };
+  const auth = {
+    actorUserId: 42n,
+    accountStatus: 'ACTIVE',
+    permissions: new Set(['community.groups.moderate']),
+  };
+  assert.deepEqual(await requireGroupManager(db, 7n, auth, true), { group, member: null });
 });
 
 test('access claims require account status and fixed token field formats', () => {

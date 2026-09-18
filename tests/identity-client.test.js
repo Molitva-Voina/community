@@ -20,7 +20,16 @@ test('Identity client uses the implemented context contracts', async (t) => {
       return {
         ok: true,
         status: 200,
-        json: async () => ({ data: { id: '42', status: 'ACTIVE', profile: { displayName: 'Анна' } }, meta: {} }),
+        json: async () => ({
+          data: {
+            id: '42',
+            status: 'ACTIVE',
+            accountKind: 'CLERGY',
+            reviewStatus: 'APPROVED',
+            profile: { displayName: 'Анна' },
+          },
+          meta: {},
+        }),
       };
     }
     if (String(url).endsWith('/internal/v1/users/context/batch')) {
@@ -46,6 +55,8 @@ test('Identity client uses the implemented context contracts', async (t) => {
   const availability = await identityClient.verifyUserAvailability(42n);
   assert.equal(availability.available, true);
   assert.equal(availability.id, '42');
+  assert.equal(availability.accountKind, 'CLERGY');
+  assert.equal(availability.reviewStatus, 'APPROVED');
 
   const profiles = await identityClient.resolvePublicProfiles([42n]);
   assert.deepEqual(profiles, [{ id: '42', displayName: 'Анна', avatarUrl: 'https://media.example/42' }]);

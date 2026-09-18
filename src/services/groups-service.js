@@ -20,6 +20,14 @@ const {
 
 const GROUP_TYPES = ['PUBLIC', 'PRIVATE', 'INVITE_ONLY'];
 const MEMBER_ROLES = ['MEMBER', 'MODERATOR'];
+const SELF_SERVICE_ACCOUNT_KINDS = new Set(['CHURCH', 'CLERGY']);
+
+function communityCreationMode(auth, owner) {
+  if (SELF_SERVICE_ACCOUNT_KINDS.has(owner?.accountKind) && owner.reviewStatus === 'APPROVED') {
+    return owner.accountKind === 'CHURCH' ? 'CHURCH_SELF_SERVICE' : 'CLERGY_SELF_SERVICE';
+  }
+  return hasPermission(auth, 'community.groups.create') ? 'PRIVILEGED' : null;
+}
 
 function cursorWhere(cursor, field = 'id') {
   return cursor ? { [field]: { lt: cursor.id } } : {};
@@ -117,15 +125,19 @@ async function createGroup(actorUserId, body) {
   return group;
 }
 
-async function createChurchGroup(auth, body) {
+async function createChurchGroup(auth, body, verifiedOwner = null) {
   v.object(body);
   const ownerUserId = v.id(body.ownerUserId, 'ownerUserId');
   const timezone = v.timezone(body.timezone);
-  const owner = await identityClient.verifyUserAvailability(ownerUserId);
-  if (owner.accountKind !== 'CHURCH' || owner.reviewStatus !== 'APPROVED') {
+  const owner = verifiedOwner ?? (await identityClient.verifyUserAvailability(ownerUserId));
+  if (
+    (verifiedOwner && String(owner.id) !== String(ownerUserId)) ||
+    owner.accountKind !== 'CHURCH' ||
+    owner.reviewStatus !== 'APPROVED'
+  ) {
     throw errors.unprocessable(
       'CHURCH_OWNER_REQUIRED',
-      'Владельцем сообщества первого запуска может быть только подтверждённый аккаунт храма',
+      'Владельцем храмового сообщества может быть только подтверждённый аккаунт храма',
     );
   }
   const existing = await prisma.group.findFirst({
@@ -157,7 +169,7 @@ async function createChurchGroup(auth, body) {
         action: 'JOINED',
         newRole: 'OWNER',
         newStatus: 'ACTIVE',
-        metadata: { provisioning: 'phase_one_church_community' },
+        metadata: { provisioning: 'church_community' },
       },
     });
     await eventPublisher.record(tx, 'community.group.created.v1', {
@@ -166,6 +178,29 @@ async function createChurchGroup(auth, body) {
     });
     return created;
   });
+}
+
+async function createCommunity(auth, body) {
+  v.object(body);
+  const owner = await identityClient.verifyUserAvailability(auth.actorUserId);
+  const creationMode = communityCreationMode(auth, owner);
+  if (!creationMode) {
+    throw errors.forbidden(
+      'COMMUNITY_CREATOR_REQUIRED',
+      'Создавать сообщества могут только подтверждённые храмы и священнослужители',
+    );
+  }
+  if (creationMode === 'CHURCH_SELF_SERVICE') {
+    return createChurchGroup(
+      auth,
+      {
+        ...body,
+        ownerUserId: String(auth.actorUserId),
+      },
+      owner,
+    );
+  }
+  return createGroup(auth.actorUserId, body);
 }
 
 async function updateGroup(groupId, actorUserId, body) {
@@ -694,6 +729,8 @@ module.exports = {
   listPublicGroups,
   listMyGroups,
   getGroup,
+  communityCreationMode,
+  createCommunity,
   createGroup,
   createChurchGroup,
   updateGroup,

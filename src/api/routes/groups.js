@@ -5,7 +5,6 @@ const { authenticate, optionalAuthenticate } = require('../../middleware/auth');
 const asyncHandler = require('../../utils/async-handler');
 const { success } = require('../../utils/json');
 const v = require('../../utils/validation');
-const { errors } = require('../../errors/app-error');
 
 const router = express.Router();
 const ok = (res, req, data, meta) => res.json(success(req, data, meta));
@@ -29,11 +28,8 @@ router.get(
 router.post(
   '/groups',
   authenticate,
-  asyncHandler(async () => {
-    throw errors.forbidden(
-      'GROUP_CREATION_DISABLED',
-      'Создание новых сообществ пользователями отключено на первом этапе',
-    );
+  asyncHandler(async (req, res) => {
+    res.status(201).json(success(req, await groups.createCommunity(req.auth, req.body)));
   }),
 );
 router.get(

@@ -8,14 +8,22 @@ const path = require('node:path');
 
 const read = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
-test('phase-one contract disables public groups and restricts destructive moderation', () => {
+test('community creation is restricted to clergy or church accounts', () => {
   const groupsRoute = read('src/api/routes/groups.js');
+  const groupsService = read('src/services/groups-service.js');
   const adminRoute = read('src/api/routes/admin.js');
   const postsService = read('src/services/posts-service.js');
   const groupModel = read('src/api/models/group.prisma');
 
-  assert.match(groupsRoute, /GROUP_CREATION_DISABLED/);
+  assert.match(groupsRoute, /groups\.createCommunity\(req\.auth, req\.body\)/);
+  assert.match(groupsService, /new Set\(\['CHURCH', 'CLERGY'\]\)/);
+  assert.match(groupsService, /owner\.reviewStatus === 'APPROVED'/);
+  assert.match(groupsService, /community\.groups\.create/);
+  assert.match(groupsService, /COMMUNITY_CREATOR_REQUIRED/);
   assert.match(adminRoute, /community\.groups\.create/);
+  assert.match(adminRoute, /community\.groups\.moderate/);
+  assert.match(adminRoute, /community\.members\.moderate/);
+  assert.match(adminRoute, /community\.content\.moderate/);
   assert.match(postsService, /isOwner\(context\.member\).*community\.content\.delete_any/s);
   assert.match(groupModel, /churchAccountUserId\s+BigInt\?\s+@unique/);
 });
