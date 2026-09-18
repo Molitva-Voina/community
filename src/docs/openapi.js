@@ -7,6 +7,8 @@ const endpointRows = [
   ['get', '/v1/groups/my', 'Мои группы'],
   ['post', '/v1/groups', 'Создать сообщество храма или священнослужителя'],
   ['get', '/v1/groups/{groupId}', 'Карточка группы'],
+  ['get', '/v1/groups/{groupId}/schedule', 'Еженедельное расписание молитв'],
+  ['put', '/v1/groups/{groupId}/schedule', 'Заменить еженедельное расписание молитв'],
   ['patch', '/v1/groups/{groupId}', 'Изменить группу'],
   ['delete', '/v1/groups/{groupId}', 'Удалить группу'],
   ['post', '/v1/groups/{groupId}/archive', 'Архивировать группу'],
@@ -133,6 +135,7 @@ const confirmOperations = new Set([
 const optionalAuthOperations = new Set([
   'get /v1/groups',
   'get /v1/groups/{groupId}',
+  'get /v1/groups/{groupId}/schedule',
   'get /v1/feed',
   'get /v1/groups/{groupId}/posts',
   'get /v1/posts/{postId}',
@@ -144,6 +147,8 @@ const optionalAuthOperations = new Set([
 const responseItemSchemas = new Map([
   ['get /v1/groups', ['PublicGroup', true]],
   ['get /v1/groups/{groupId}', ['PublicGroup', false]],
+  ['get /v1/groups/{groupId}/schedule', ['GroupWeeklySchedule', false]],
+  ['put /v1/groups/{groupId}/schedule', ['GroupWeeklySchedule', false]],
   ['get /v1/feed', ['PublicPost', true]],
   ['get /v1/groups/{groupId}/posts', ['PublicPost', true]],
   ['get /v1/posts/{postId}', ['PublicPost', false]],
@@ -154,6 +159,7 @@ const requestItemSchemas = new Map([
   ['post /v1/groups', 'ReligiousCommunityCreateRequest'],
   ['post /v1/admin/groups', 'ChurchGroupCreateRequest'],
   ['patch /v1/groups/{groupId}', 'GroupUpdateRequest'],
+  ['put /v1/groups/{groupId}/schedule', 'GroupWeeklyScheduleReplaceRequest'],
   ['patch /v1/admin/groups/{groupId}/timezone', 'AdminTimezoneUpdateRequest'],
 ]);
 
@@ -250,9 +256,16 @@ for (const [method, path, summary] of endpointRows) {
                           ? { ownerUserId: '42', name: 'Храм святителя Николая', timezone: 'Europe/Moscow' }
                           : requestItemSchema === 'GroupUpdateRequest'
                             ? { timezone: 'Europe/Moscow' }
-                            : requestItemSchema === 'AdminTimezoneUpdateRequest'
-                              ? { timezone: 'Europe/Moscow', reason: 'confirmed_by_church_administrator' }
-                              : { reason: 'Нарушение правил' },
+                            : requestItemSchema === 'GroupWeeklyScheduleReplaceRequest'
+                              ? {
+                                  timezone: 'Europe/Moscow',
+                                  windows: [
+                                    { weekday: 1, startMinute: 540, endMinute: 600, label: 'Утренняя молитва' },
+                                  ],
+                                }
+                              : requestItemSchema === 'AdminTimezoneUpdateRequest'
+                                ? { timezone: 'Europe/Moscow', reason: 'confirmed_by_church_administrator' }
+                                : { reason: 'Нарушение правил' },
                 },
               },
             },
@@ -408,6 +421,51 @@ module.exports = {
           postCount: { type: 'integer', minimum: 0 },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      GroupScheduleWindow: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'weekday', 'startMinute', 'endMinute', 'label'],
+        properties: {
+          id: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          weekday: { type: 'integer', minimum: 1, maximum: 7, description: '1 — понедельник, 7 — воскресенье' },
+          startMinute: { type: 'integer', minimum: 0, maximum: 1439 },
+          endMinute: { type: 'integer', minimum: 1, maximum: 1440 },
+          label: { type: ['string', 'null'], maxLength: 100 },
+        },
+      },
+      GroupWeeklySchedule: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['groupId', 'timezone', 'windows'],
+        properties: {
+          groupId: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          timezone: { type: 'string', maxLength: 255, example: 'Europe/Moscow' },
+          windows: { type: 'array', maxItems: 35, items: { $ref: '#/components/schemas/GroupScheduleWindow' } },
+        },
+      },
+      GroupWeeklyScheduleReplaceRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['timezone', 'windows'],
+        properties: {
+          timezone: { type: 'string', maxLength: 255, example: 'Europe/Moscow' },
+          windows: {
+            type: 'array',
+            maxItems: 35,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['weekday', 'startMinute', 'endMinute'],
+              properties: {
+                weekday: { type: 'integer', minimum: 1, maximum: 7 },
+                startMinute: { type: 'integer', minimum: 0, maximum: 1439 },
+                endMinute: { type: 'integer', minimum: 1, maximum: 1440 },
+                label: { type: ['string', 'null'], maxLength: 100 },
+              },
+            },
+          },
         },
       },
       ChurchGroupCreateRequest: {

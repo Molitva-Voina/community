@@ -28,6 +28,7 @@ model Group {
   reports            Report[]           @relation("ReportGroup")
   avatarStoredObject StoredObject?      @relation("CommunityGroupAvatar", fields: [avatarStoredObjectId], references: [id], onDelete: SetNull, map: "fk_community_groups_avatar_object")
   coverStoredObject  StoredObject?      @relation("CommunityGroupCover", fields: [coverStoredObjectId], references: [id], onDelete: SetNull, map: "fk_community_groups_cover_object")
+  scheduleWindows    GroupScheduleWindow[]
 
   @@index([createdByUserId, createdAt(sort: Desc)], map: "idx_community_groups_creator")
   @@index([status, updatedAt(sort: Desc)], map: "idx_community_groups_status")

@@ -46,6 +46,55 @@ test('prayer schedule timezone contract is validated, public and audited', () =>
   assert.doesNotMatch(publicPolicy, /churchAccountUserId:\s*row\.churchAccountUserId/);
 });
 
+test('community weekly schedule is independent from prayer sessions and owner-managed', () => {
+  const model = read('src/api/models/group-schedule-window.prisma');
+  const migration = read('src/api/models/migrations/20260918000000_weekly_group_schedule/migration.sql');
+  const route = read('src/api/routes/groups.js');
+  const service = read('src/services/group-schedule-service.js');
+  const openapi = read('src/docs/openapi.js');
+
+  assert.match(model, /model GroupScheduleWindow/);
+  assert.match(model, /weekday\s+Int/);
+  assert.match(model, /startMinute\s+Int/);
+  assert.match(model, /endMinute\s+Int/);
+  assert.match(migration, /end_minute" > "start_minute/);
+  assert.match(route, /\/groups\/:groupId\/schedule/);
+  assert.match(route, /replaceGroupSchedule/);
+  assert.match(service, /requireGroupManager\(prisma, groupId, auth, true\)/);
+  assert.match(service, /Временные диапазоны одного дня не должны пересекаться/);
+  assert.doesNotMatch(service, /prayerSession/);
+  assert.match(openapi, /GroupWeeklyScheduleReplaceRequest/);
+  assert.match(openapi, /put', '\/v1\/groups\/\{groupId\}\/schedule'/);
+});
+
+test('weekly schedule normalizes ranges and rejects overlaps', () => {
+  const { normalizeSchedule } = require('../src/services/group-schedule-service');
+  const normalized = normalizeSchedule({
+    timezone: 'Europe/Moscow',
+    windows: [
+      { weekday: 3, startMinute: 1080, endMinute: 1140, label: ' Вечерняя молитва ' },
+      { weekday: 1, startMinute: 540, endMinute: 600 },
+    ],
+  });
+
+  assert.equal(normalized.timezone, 'Europe/Moscow');
+  assert.deepEqual(normalized.windows, [
+    { weekday: 1, startMinute: 540, endMinute: 600, label: null },
+    { weekday: 3, startMinute: 1080, endMinute: 1140, label: 'Вечерняя молитва' },
+  ]);
+  assert.throws(
+    () =>
+      normalizeSchedule({
+        timezone: 'Europe/Moscow',
+        windows: [
+          { weekday: 5, startMinute: 600, endMinute: 720 },
+          { weekday: 5, startMinute: 700, endMinute: 780 },
+        ],
+      }),
+    (error) => error.code === 'VALIDATION_FAILED',
+  );
+});
+
 function listen(handler) {
   const server = http.createServer(handler);
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));

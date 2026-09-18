@@ -1,5 +1,6 @@
 const express = require('express');
 const groups = require('../../services/groups-service');
+const schedule = require('../../services/group-schedule-service');
 const attachments = require('../../services/attachments-service');
 const { authenticate, optionalAuthenticate } = require('../../middleware/auth');
 const asyncHandler = require('../../utils/async-handler');
@@ -36,6 +37,20 @@ router.get(
   '/groups/:groupId',
   optionalAuthenticate,
   asyncHandler(async (req, res) => ok(res, req, await groups.getGroup(v.id(req.params.groupId, 'groupId'), req.auth))),
+);
+router.get(
+  '/groups/:groupId/schedule',
+  optionalAuthenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await schedule.getGroupSchedule(v.id(req.params.groupId, 'groupId'), req.auth)),
+  ),
+);
+router.put(
+  '/groups/:groupId/schedule',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await schedule.replaceGroupSchedule(v.id(req.params.groupId, 'groupId'), req.auth, req.body)),
+  ),
 );
 router.patch(
   '/groups/:groupId',
