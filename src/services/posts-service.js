@@ -132,13 +132,28 @@ async function changePostStatus(postId, auth, status, reason) {
   });
 }
 
+async function setPostCommentsHidden(postId, auth, hidden) {
+  const commentsHidden = v.boolean(hidden, 'hidden');
+  const post = await prisma.post.findUnique({ where: { id: postId } });
+  if (!post || post.status !== 'PUBLISHED' || post.deletedAt) throw errors.notFound();
+  const context = await requireGroupVisible(prisma, post.groupId, auth);
+  const canModerate = isOwner(context.member) || hasPermission(auth, 'community.content.moderate');
+  if (!canModerate) throw errors.notFound();
+  if (post.commentsHidden === commentsHidden) return post;
+  return prisma.post.update({
+    where: { id: postId },
+    data: { commentsHidden },
+  });
+}
+
 async function listComments(postId, auth, query) {
   const visiblePost = await prisma.post.findFirst({
     where: { id: postId, ...publicPostWhere(auth) },
-    select: { id: true },
+    select: { id: true, commentsHidden: true },
   });
   if (!visiblePost) throw errors.notFound();
   const pagination = page(query);
+  if (visiblePost.commentsHidden) return { items: [], nextCursor: null };
   const rows = await prisma.postComment.findMany({
     where: { ...publicCommentWhere(postId, auth), ...cursorWhere(pagination.cursor) },
     orderBy: { id: 'desc' },
@@ -153,7 +168,13 @@ async function listComments(postId, auth, query) {
 async function createComment(postId, auth, body) {
   v.object(body);
   const post = await prisma.post.findUnique({ where: { id: postId }, include: { group: true } });
-  if (!post || post.status !== 'PUBLISHED' || post.group.status !== 'ACTIVE' || !post.group.allowComments)
+  if (
+    !post ||
+    post.status !== 'PUBLISHED' ||
+    post.group.status !== 'ACTIVE' ||
+    !post.group.allowComments ||
+    post.commentsHidden
+  )
     throw errors.notFound();
   await requireGroupMember(prisma, post.groupId, auth);
   return prisma.$transaction(async (tx) => {
@@ -206,6 +227,7 @@ module.exports = {
   createPost,
   updatePost,
   changePostStatus,
+  setPostCommentsHidden,
   listComments,
   createComment,
   updateComment,

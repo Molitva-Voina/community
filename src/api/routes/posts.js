@@ -65,6 +65,13 @@ router.post(
     ),
   ),
 );
+router.patch(
+  '/posts/:postId/comments-visibility',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await posts.setPostCommentsHidden(v.id(req.params.postId, 'postId'), req.auth, req.body?.hidden)),
+  ),
+);
 router.post(
   '/posts/:postId/attachments/upload-url',
   authenticate,

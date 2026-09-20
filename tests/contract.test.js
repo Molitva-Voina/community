@@ -56,6 +56,18 @@ test('only the community owner can change its profile and images', () => {
   assert.match(attachmentsService, /async function deleteGroupAsset[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
 });
 
+test('post comment visibility requires contextual ownership or content moderation permission', () => {
+  const postsRoute = read('src/api/routes/posts.js');
+  const postsService = read('src/services/posts-service.js');
+  const postModel = read('src/api/models/post.prisma');
+
+  assert.match(postsRoute, /posts\/:postId\/comments-visibility/);
+  assert.match(postsService, /async function setPostCommentsHidden/);
+  assert.match(postsService, /isOwner\(context\.member\) \|\| hasPermission\(auth, 'community\.content\.moderate'\)/);
+  assert.match(postsService, /post\.commentsHidden/);
+  assert.match(postModel, /commentsHidden\s+Boolean\s+@default\(false\)/);
+});
+
 test('prayer schedule timezone contract is validated, public and audited', () => {
   const groupModel = read('src/api/models/group.prisma');
   const enums = read('src/api/models/enums.prisma');

@@ -171,6 +171,7 @@ test('public DTO mappers expose exact allowlisted keys recursively', () => {
     authorUserId: 3n,
     title: 'T',
     body: 'B',
+    commentsHidden: false,
     createdAt: date,
     updatedAt: date,
     editedAt: null,
@@ -196,6 +197,7 @@ test('public DTO mappers expose exact allowlisted keys recursively', () => {
       'author',
       'body',
       'commentCount',
+      'commentsHidden',
       'createdAt',
       'editedAt',
       'group',
@@ -204,6 +206,8 @@ test('public DTO mappers expose exact allowlisted keys recursively', () => {
       'updatedAt',
     ].sort(),
   );
+  assert.equal(mapped.commentsHidden, false);
+  assert.equal(policy.mapPost({ ...mapped, group: { id: 2n, name: 'G' }, commentsHidden: true }).commentCount, 0);
   assert.deepEqual(
     Object.keys(mapped.attachments[0]).sort(),
     ['id', 'mimeType', 'originalName', 'sizeBytes', 'sortOrder', 'url'].sort(),

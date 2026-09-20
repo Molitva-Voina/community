@@ -49,6 +49,7 @@ const endpointRows = [
   ['patch', '/v1/posts/{postId}', 'Изменить пост'],
   ['delete', '/v1/posts/{postId}', 'Удалить пост'],
   ['post', '/v1/posts/{postId}/restore', 'Восстановить пост'],
+  ['patch', '/v1/posts/{postId}/comments-visibility', 'Скрыть или показать комментарии поста'],
   ['post', '/v1/posts/{postId}/attachments/upload-url', 'URL вложения поста'],
   ['post', '/v1/posts/{postId}/attachments', 'Подтвердить вложение поста'],
   ['delete', '/v1/posts/{postId}/attachments/{attachmentId}', 'Удалить вложение поста'],
@@ -163,6 +164,7 @@ const requestItemSchemas = new Map([
   ['put /v1/groups/{groupId}/schedule', 'GroupWeeklyScheduleReplaceRequest'],
   ['patch /v1/admin/groups/{groupId}/timezone', 'AdminTimezoneUpdateRequest'],
   ['patch /v1/groups/{groupId}/members/{userId}/publishing', 'PublishingPermissionRequest'],
+  ['patch /v1/posts/{postId}/comments-visibility', 'PostCommentsVisibilityRequest'],
 ]);
 
 function successSchema(method, path) {
@@ -267,7 +269,9 @@ for (const [method, path, summary] of endpointRows) {
                                 }
                               : requestItemSchema === 'AdminTimezoneUpdateRequest'
                                 ? { timezone: 'Europe/Moscow', reason: 'confirmed_by_church_administrator' }
-                                : { reason: 'Нарушение правил' },
+                                : requestItemSchema === 'PostCommentsVisibilityRequest'
+                                  ? { hidden: true }
+                                  : { reason: 'Нарушение правил' },
                 },
               },
             },
@@ -544,6 +548,12 @@ module.exports = {
         required: ['canPublish'],
         properties: { canPublish: { type: 'boolean' } },
       },
+      PostCommentsVisibilityRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['hidden'],
+        properties: { hidden: { type: 'boolean' } },
+      },
       PublicAttachment: {
         type: 'object',
         additionalProperties: false,
@@ -566,6 +576,7 @@ module.exports = {
           'author',
           'title',
           'body',
+          'commentsHidden',
           'createdAt',
           'updatedAt',
           'editedAt',
@@ -587,6 +598,7 @@ module.exports = {
           author: { $ref: '#/components/schemas/PublicProfile' },
           title: { type: 'string' },
           body: { type: 'string' },
+          commentsHidden: { type: 'boolean' },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
           editedAt: { type: ['string', 'null'], format: 'date-time' },

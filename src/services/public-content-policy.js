@@ -37,6 +37,7 @@ const PUBLIC_POST_SELECT = Object.freeze({
   authorUserId: true,
   title: true,
   body: true,
+  commentsHidden: true,
   createdAt: true,
   updatedAt: true,
   editedAt: true,
@@ -148,10 +149,11 @@ function mapPost(row, profiles = new Map()) {
     author: profiles.get(String(row.authorUserId)) ?? neutralProfile(row.authorUserId),
     title: row.title,
     body: row.body,
+    commentsHidden: row.commentsHidden === true,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     editedAt: row.editedAt ?? null,
-    commentCount: row._count?.comments ?? 0,
+    commentCount: row.commentsHidden ? 0 : (row._count?.comments ?? 0),
     attachments: (row.attachments ?? []).map(mapAttachment),
   };
 }
