@@ -44,6 +44,20 @@ test('community posts require ownership or an explicit publishing permission', (
   assert.match(memberModel, /canPublish\s+Boolean\s+@default\(false\)/);
 });
 
+test('post likes are unique per user and exposed through an authenticated endpoint', () => {
+  const postsRoute = read('src/api/routes/posts.js');
+  const postsService = read('src/services/posts-service.js');
+  const postModel = read('src/api/models/post.prisma');
+  const likeModel = read('src/api/models/post-like.prisma');
+
+  assert.match(postsRoute, /put\([\s\S]*\/posts\/:postId\/like[\s\S]*authenticate/);
+  assert.match(postsService, /postLike\.upsert/);
+  assert.match(postsService, /postLike\.deleteMany/);
+  assert.match(postsService, /publicPostWhere\(auth\)/);
+  assert.match(postModel, /likes\s+PostLike\[\]/);
+  assert.match(likeModel, /@@id\(\[postId, userId\]\)/);
+});
+
 test('only the community owner can change its profile and images', () => {
   const groupsRoute = read('src/api/routes/groups.js');
   const groupsService = read('src/services/groups-service.js');

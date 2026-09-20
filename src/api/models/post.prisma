@@ -17,6 +17,7 @@ model Post {
   group       Group            @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "fk_community_posts_group")
   attachments PostAttachment[]
   comments    PostComment[]
+  likes       PostLike[]
   reports     Report[]         @relation("ReportPost")
 
   @@index([authorUserId, createdAt(sort: Desc)], map: "idx_community_posts_author")

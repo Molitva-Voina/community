@@ -45,7 +45,12 @@ const PUBLIC_POST_SELECT = Object.freeze({
     orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     select: PUBLIC_ATTACHMENT_SELECT,
   },
-  _count: { select: { comments: { where: { status: 'PUBLISHED', deletedAt: null } } } },
+  _count: {
+    select: {
+      comments: { where: { status: 'PUBLISHED', deletedAt: null } },
+      likes: true,
+    },
+  },
   group: { select: { id: true, name: true } },
 });
 
@@ -142,7 +147,7 @@ function mapAttachment(row) {
   };
 }
 
-function mapPost(row, profiles = new Map()) {
+function mapPost(row, profiles = new Map(), likedByMe = false) {
   return {
     id: row.id,
     group: { id: row.group.id, name: row.group.name, avatarUrl: null },
@@ -154,6 +159,8 @@ function mapPost(row, profiles = new Map()) {
     updatedAt: row.updatedAt,
     editedAt: row.editedAt ?? null,
     commentCount: row.commentsHidden ? 0 : (row._count?.comments ?? 0),
+    likeCount: row._count?.likes ?? 0,
+    likedByMe,
     attachments: (row.attachments ?? []).map(mapAttachment),
   };
 }

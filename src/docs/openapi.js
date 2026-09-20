@@ -50,6 +50,7 @@ const endpointRows = [
   ['delete', '/v1/posts/{postId}', 'Удалить пост'],
   ['post', '/v1/posts/{postId}/restore', 'Восстановить пост'],
   ['patch', '/v1/posts/{postId}/comments-visibility', 'Скрыть или показать комментарии поста'],
+  ['put', '/v1/posts/{postId}/like', 'Поставить или убрать отметку «Нравится»'],
   ['post', '/v1/posts/{postId}/attachments/upload-url', 'URL вложения поста'],
   ['post', '/v1/posts/{postId}/attachments', 'Подтвердить вложение поста'],
   ['delete', '/v1/posts/{postId}/attachments/{attachmentId}', 'Удалить вложение поста'],
@@ -165,6 +166,7 @@ const requestItemSchemas = new Map([
   ['patch /v1/admin/groups/{groupId}/timezone', 'AdminTimezoneUpdateRequest'],
   ['patch /v1/groups/{groupId}/members/{userId}/publishing', 'PublishingPermissionRequest'],
   ['patch /v1/posts/{postId}/comments-visibility', 'PostCommentsVisibilityRequest'],
+  ['put /v1/posts/{postId}/like', 'PostLikeRequest'],
 ]);
 
 function successSchema(method, path) {
@@ -554,6 +556,12 @@ module.exports = {
         required: ['hidden'],
         properties: { hidden: { type: 'boolean' } },
       },
+      PostLikeRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['liked'],
+        properties: { liked: { type: 'boolean' } },
+      },
       PublicAttachment: {
         type: 'object',
         additionalProperties: false,
@@ -581,6 +589,8 @@ module.exports = {
           'updatedAt',
           'editedAt',
           'commentCount',
+          'likeCount',
+          'likedByMe',
           'attachments',
         ],
         properties: {
@@ -603,6 +613,8 @@ module.exports = {
           updatedAt: { type: 'string', format: 'date-time' },
           editedAt: { type: ['string', 'null'], format: 'date-time' },
           commentCount: { type: 'integer', minimum: 0 },
+          likeCount: { type: 'integer', minimum: 0 },
+          likedByMe: { type: 'boolean' },
           attachments: { type: 'array', items: { $ref: '#/components/schemas/PublicAttachment' } },
         },
       },

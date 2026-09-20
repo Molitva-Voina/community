@@ -15,10 +15,29 @@ const {
   mapPost,
   mapComment,
   loadProfileMap,
+  isActiveAuth,
 } = require('./public-content-policy');
 
 function cursorWhere(cursor) {
   return cursor ? { id: { lt: cursor.id } } : {};
+}
+
+async function loadLikedPostIds(auth, postIds) {
+  if (!isActiveAuth(auth) || !postIds.length) return new Set();
+  const rows = await prisma.postLike.findMany({
+    where: { userId: auth.actorUserId, postId: { in: postIds } },
+    select: { postId: true },
+  });
+  return new Set(rows.map((row) => String(row.postId)));
+}
+
+async function mapPostsForViewer(rows, auth) {
+  const postIds = rows.map((row) => row.id);
+  const [profiles, likedPostIds] = await Promise.all([
+    loadProfileMap(rows.map((row) => row.authorUserId)),
+    loadLikedPostIds(auth, postIds),
+  ]);
+  return rows.map((row) => mapPost(row, profiles, likedPostIds.has(String(row.id))));
 }
 
 async function listFeed(auth, query) {
@@ -30,8 +49,7 @@ async function listFeed(auth, query) {
     select: PUBLIC_POST_SELECT,
   });
   const paged = result(rows, pagination.limit);
-  const profiles = await loadProfileMap(paged.items.map((row) => row.authorUserId));
-  return { ...paged, items: paged.items.map((row) => mapPost(row, profiles)) };
+  return { ...paged, items: await mapPostsForViewer(paged.items, auth) };
 }
 
 async function listGroupPosts(groupId, auth, query) {
@@ -48,8 +66,7 @@ async function listGroupPosts(groupId, auth, query) {
     select: PUBLIC_POST_SELECT,
   });
   const paged = result(rows, pagination.limit);
-  const profiles = await loadProfileMap(paged.items.map((row) => row.authorUserId));
-  return { ...paged, items: paged.items.map((row) => mapPost(row, profiles)) };
+  return { ...paged, items: await mapPostsForViewer(paged.items, auth) };
 }
 
 async function getPost(postId, auth) {
@@ -58,8 +75,28 @@ async function getPost(postId, auth) {
     select: PUBLIC_POST_SELECT,
   });
   if (!post) throw errors.notFound();
-  const profiles = await loadProfileMap([post.authorUserId]);
-  return mapPost(post, profiles);
+  return (await mapPostsForViewer([post], auth))[0];
+}
+
+async function setPostLike(postId, auth, liked) {
+  const shouldLike = v.boolean(liked, 'liked');
+  const post = await prisma.post.findFirst({
+    where: { id: postId, ...publicPostWhere(auth) },
+    select: { id: true },
+  });
+  if (!post) throw errors.notFound();
+
+  if (shouldLike) {
+    await prisma.postLike.upsert({
+      where: { postId_userId: { postId, userId: auth.actorUserId } },
+      create: { postId, userId: auth.actorUserId },
+      update: {},
+    });
+  } else {
+    await prisma.postLike.deleteMany({ where: { postId, userId: auth.actorUserId } });
+  }
+
+  return { liked: shouldLike, likeCount: await prisma.postLike.count({ where: { postId } }) };
 }
 
 async function createPost(groupId, auth, body) {
@@ -224,6 +261,7 @@ module.exports = {
   listFeed,
   listGroupPosts,
   getPost,
+  setPostLike,
   createPost,
   updatePost,
   changePostStatus,

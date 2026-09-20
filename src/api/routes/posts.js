@@ -72,6 +72,13 @@ router.patch(
     ok(res, req, await posts.setPostCommentsHidden(v.id(req.params.postId, 'postId'), req.auth, req.body?.hidden)),
   ),
 );
+router.put(
+  '/posts/:postId/like',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await posts.setPostLike(v.id(req.params.postId, 'postId'), req.auth, req.body?.liked)),
+  ),
+);
 router.post(
   '/posts/:postId/attachments/upload-url',
   authenticate,

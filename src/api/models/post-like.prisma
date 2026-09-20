@@ -1,0 +1,12 @@
+model PostLike {
+  postId    BigInt   @map("post_id") @db.BigInt
+  userId    BigInt   @map("user_id") @db.BigInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade, map: "fk_community_post_likes_post")
+
+  @@id([postId, userId])
+  @@index([userId, createdAt(sort: Desc)], map: "idx_community_post_likes_user")
+  @@map("post_likes")
+  @@schema("community")
+}
