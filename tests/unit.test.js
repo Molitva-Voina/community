@@ -16,7 +16,7 @@ const { assertSafePayload, envelope } = require('../src/integrations/event-publi
 const { parseEnvelope } = require('../src/integrations/identity-event-consumer');
 const { detectMime, uploadInput } = require('../src/services/attachments-service');
 const { communityCreationMode } = require('../src/services/groups-service');
-const { requireGroupManager } = require('../src/services/access');
+const { requireGroupManager, requireGroupOwner } = require('../src/services/access');
 
 test('canonical direct pair is independent of user order', () => {
   assert.deepEqual(canonicalUserPair(9n, 2n), { userLowId: 2n, userHighId: 9n });
@@ -80,6 +80,38 @@ test('global moderation permission grants management independently of membership
     permissions: new Set(['community.groups.moderate']),
   };
   assert.deepEqual(await requireGroupManager(db, 7n, auth, true), { group, member: null });
+});
+
+test('weekly schedule ownership cannot be bypassed by global permissions', async () => {
+  const group = { id: 7n, status: 'ACTIVE' };
+  const db = {
+    group: { findUnique: async () => group },
+    groupMember: { findUnique: async () => null },
+  };
+  const auth = {
+    actorUserId: 42n,
+    accountStatus: 'ACTIVE',
+    permissions: new Set(['*', 'community.groups.moderate']),
+  };
+  await assert.rejects(
+    () => requireGroupOwner(db, 7n, auth),
+    (error) => error.statusCode === 404,
+  );
+});
+
+test('active community owner can manage the weekly schedule', async () => {
+  const group = { id: 7n, status: 'ACTIVE' };
+  const member = { groupId: 7n, userId: 42n, role: 'OWNER', status: 'ACTIVE' };
+  const db = {
+    group: { findUnique: async () => group },
+    groupMember: { findUnique: async () => member },
+  };
+  const auth = {
+    actorUserId: 42n,
+    accountStatus: 'ACTIVE',
+    permissions: new Set(),
+  };
+  assert.deepEqual(await requireGroupOwner(db, 7n, auth), { group, member });
 });
 
 test('access claims require account status and fixed token field formats', () => {

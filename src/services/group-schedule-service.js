@@ -1,6 +1,6 @@
 const prisma = require('../config/prisma');
 const v = require('../utils/validation');
-const { requireGroupVisible, requireGroupManager } = require('./access');
+const { requireGroupVisible, requireGroupOwner } = require('./access');
 const eventPublisher = require('../integrations/event-publisher');
 
 const MAX_WINDOWS = 35;
@@ -71,7 +71,7 @@ async function getGroupSchedule(groupId, auth) {
 
 async function replaceGroupSchedule(groupId, auth, body) {
   const normalized = normalizeSchedule(body);
-  await requireGroupManager(prisma, groupId, auth, true);
+  await requireGroupOwner(prisma, groupId, auth);
   return prisma.$transaction(async (tx) => {
     await tx.group.update({ where: { id: groupId }, data: { timezone: normalized.timezone } });
     await tx.groupScheduleWindow.deleteMany({ where: { groupId } });

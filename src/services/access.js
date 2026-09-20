@@ -49,6 +49,12 @@ async function requireGroupManager(db, groupId, auth, ownerOnly = false) {
   return context;
 }
 
+async function requireGroupOwner(db, groupId, auth) {
+  const context = await groupContext(db, groupId, auth.actorUserId);
+  if (!context.group || !isOwner(context.member)) throw errors.notFound();
+  return context;
+}
+
 async function requireConversationMember(db, conversationId, actorUserId) {
   const member = await db.conversationMember.findUnique({
     where: { conversationId_userId: { conversationId, userId: actorUserId } },
@@ -66,5 +72,6 @@ module.exports = {
   requireGroupVisible,
   requireGroupMember,
   requireGroupManager,
+  requireGroupOwner,
   requireConversationMember,
 };

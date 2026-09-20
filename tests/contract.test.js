@@ -51,6 +51,7 @@ test('community weekly schedule is independent from prayer sessions and owner-ma
   const migration = read('src/api/models/migrations/20260918000000_weekly_group_schedule/migration.sql');
   const route = read('src/api/routes/groups.js');
   const service = read('src/services/group-schedule-service.js');
+  const access = read('src/services/access.js');
   const openapi = read('src/docs/openapi.js');
 
   assert.match(model, /model GroupScheduleWindow/);
@@ -60,7 +61,8 @@ test('community weekly schedule is independent from prayer sessions and owner-ma
   assert.match(migration, /end_minute" > "start_minute/);
   assert.match(route, /\/groups\/:groupId\/schedule/);
   assert.match(route, /replaceGroupSchedule/);
-  assert.match(service, /requireGroupManager\(prisma, groupId, auth, true\)/);
+  assert.match(service, /requireGroupOwner\(prisma, groupId, auth\)/);
+  assert.match(access, /async function requireGroupOwner/);
   assert.match(service, /Временные диапазоны одного дня не должны пересекаться/);
   assert.doesNotMatch(service, /prayerSession/);
   assert.match(openapi, /GroupWeeklyScheduleReplaceRequest/);
