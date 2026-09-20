@@ -56,7 +56,7 @@ router.patch(
   '/groups/:groupId',
   authenticate,
   asyncHandler(async (req, res) =>
-    ok(res, req, await groups.updateGroup(v.id(req.params.groupId, 'groupId'), req.auth.actorUserId, req.body)),
+    ok(res, req, await groups.updateGroup(v.id(req.params.groupId, 'groupId'), req.auth, req.body)),
   ),
 );
 router.delete(

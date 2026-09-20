@@ -44,6 +44,18 @@ test('community posts require ownership or an explicit publishing permission', (
   assert.match(memberModel, /canPublish\s+Boolean\s+@default\(false\)/);
 });
 
+test('only the community owner can change its profile and images', () => {
+  const groupsRoute = read('src/api/routes/groups.js');
+  const groupsService = read('src/services/groups-service.js');
+  const attachmentsService = read('src/services/attachments-service.js');
+
+  assert.match(groupsRoute, /groups\.updateGroup\(v\.id\(req\.params\.groupId, 'groupId'\), req\.auth, req\.body\)/);
+  assert.match(groupsService, /async function updateGroup[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
+  assert.match(attachmentsService, /async function prepareGroupAsset[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
+  assert.match(attachmentsService, /async function confirmGroupAsset[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
+  assert.match(attachmentsService, /async function deleteGroupAsset[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
+});
+
 test('prayer schedule timezone contract is validated, public and audited', () => {
   const groupModel = read('src/api/models/group.prisma');
   const enums = read('src/api/models/enums.prisma');

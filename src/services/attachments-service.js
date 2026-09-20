@@ -7,7 +7,7 @@ const clamavClient = require('../integrations/clamav-client');
 const { errors } = require('../errors/app-error');
 const { hasPermission } = require('../middleware/auth');
 const v = require('../utils/validation');
-const { requireGroupManager, requireGroupVisible, requireConversationMember } = require('./access');
+const { requireGroupOwner, requireGroupVisible, requireConversationMember } = require('./access');
 
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const ATTACHMENT_MIMES = new Set([
@@ -312,12 +312,12 @@ async function restoreGroupObjects(tx, groupId) {
 }
 
 async function prepareGroupAsset(groupId, auth, kind, body) {
-  await requireGroupManager(prisma, groupId, auth, true);
+  await requireGroupOwner(prisma, groupId, auth);
   return createSession(auth.actorUserId, 'GROUP', groupId, uploadInput(body, `group-${kind}`));
 }
 
 async function confirmGroupAsset(groupId, auth, kind, body) {
-  await requireGroupManager(prisma, groupId, auth, true);
+  await requireGroupOwner(prisma, groupId, auth);
   const session = await loadAndClaim(sessionId(body), auth.actorUserId, 'GROUP', groupId, `group-${kind}`);
   const verified = await verifyAndPromote(session);
   return prisma.$transaction(async (tx) => {
@@ -344,7 +344,7 @@ async function confirmGroupAsset(groupId, auth, kind, body) {
 }
 
 async function deleteGroupAsset(groupId, auth, kind) {
-  await requireGroupManager(prisma, groupId, auth, true);
+  await requireGroupOwner(prisma, groupId, auth);
   const field = kind === 'avatar' ? 'avatarStoredObjectId' : 'coverStoredObjectId';
   const keyField = kind === 'avatar' ? 'avatarStorageKey' : 'coverStorageKey';
   const relation = kind === 'avatar' ? 'avatarStoredObject' : 'coverStoredObject';

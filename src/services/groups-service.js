@@ -213,9 +213,9 @@ async function createCommunity(auth, body) {
   return createGroup(auth.actorUserId, body);
 }
 
-async function updateGroup(groupId, actorUserId, body) {
+async function updateGroup(groupId, auth, body) {
   v.object(body);
-  const { group } = await requireGroupManager(prisma, groupId, { actorUserId, roles: new Set() }, true);
+  const { group } = await requireGroupOwner(prisma, groupId, auth);
   const data = {};
   if ('name' in body) data.name = v.string(body.name, 'name', { min: 1, max: 100 });
   if ('description' in body)
@@ -239,7 +239,7 @@ async function updateGroup(groupId, actorUserId, body) {
         data: {
           targetType: 'GROUP',
           targetId: groupId,
-          actorUserId,
+          actorUserId: auth.actorUserId,
           action: 'CHANGE_TIMEZONE',
           reason: 'owner_update',
           metadata: { previousTimezone: group.timezone, newTimezone: data.timezone, source: 'owner' },
