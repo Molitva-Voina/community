@@ -38,14 +38,15 @@ enum GroupMemberStatus {
 }
 
 enum MemberEventAction {
-  INVITED               @map("invited")
-  JOINED                @map("joined")
-  ROLE_CHANGED          @map("role_changed")
-  BLOCKED               @map("blocked")
-  UNBLOCKED             @map("unblocked")
-  LEFT                  @map("left")
-  REMOVED               @map("removed")
-  OWNERSHIP_TRANSFERRED @map("ownership_transferred")
+  INVITED                    @map("invited")
+  JOINED                     @map("joined")
+  ROLE_CHANGED               @map("role_changed")
+  PUBLISH_PERMISSION_CHANGED @map("publish_permission_changed")
+  BLOCKED                    @map("blocked")
+  UNBLOCKED                  @map("unblocked")
+  LEFT                       @map("left")
+  REMOVED                    @map("removed")
+  OWNERSHIP_TRANSFERRED      @map("ownership_transferred")
 
   @@map("member_event_action")
   @@schema("community")

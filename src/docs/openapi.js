@@ -26,6 +26,7 @@ const endpointRows = [
   ['post', '/v1/groups/{groupId}/join', 'Вступить'],
   ['delete', '/v1/groups/{groupId}/membership', 'Выйти'],
   ['patch', '/v1/groups/{groupId}/members/{userId}/role', 'Изменить роль'],
+  ['patch', '/v1/groups/{groupId}/members/{userId}/publishing', 'Выдать или отозвать право публикации'],
   ['post', '/v1/groups/{groupId}/members/{userId}/block', 'Заблокировать участника'],
   ['post', '/v1/groups/{groupId}/members/{userId}/unblock', 'Разблокировать участника'],
   ['delete', '/v1/groups/{groupId}/members/{userId}', 'Удалить участника'],
@@ -161,6 +162,7 @@ const requestItemSchemas = new Map([
   ['patch /v1/groups/{groupId}', 'GroupUpdateRequest'],
   ['put /v1/groups/{groupId}/schedule', 'GroupWeeklyScheduleReplaceRequest'],
   ['patch /v1/admin/groups/{groupId}/timezone', 'AdminTimezoneUpdateRequest'],
+  ['patch /v1/groups/{groupId}/members/{userId}/publishing', 'PublishingPermissionRequest'],
 ]);
 
 function successSchema(method, path) {
@@ -421,6 +423,21 @@ module.exports = {
           postCount: { type: 'integer', minimum: 0 },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
+          membership: {
+            oneOf: [
+              { type: 'null' },
+              {
+                type: 'object',
+                additionalProperties: false,
+                required: ['role', 'status', 'canPublish'],
+                properties: {
+                  role: { enum: ['OWNER', 'MODERATOR', 'MEMBER'] },
+                  status: { enum: ['INVITED', 'ACTIVE', 'BLOCKED', 'LEFT', 'REMOVED'] },
+                  canPublish: { type: 'boolean' },
+                },
+              },
+            ],
+          },
         },
       },
       GroupScheduleWindow: {
@@ -521,6 +538,12 @@ module.exports = {
           reason: { type: 'string', minLength: 1, maxLength: 5000 },
         },
       },
+      PublishingPermissionRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['canPublish'],
+        properties: { canPublish: { type: 'boolean' } },
+      },
       PublicAttachment: {
         type: 'object',
         additionalProperties: false,
@@ -588,10 +611,11 @@ module.exports = {
       PublicMember: {
         type: 'object',
         additionalProperties: false,
-        required: ['user', 'role'],
+        required: ['user', 'role', 'canPublish'],
         properties: {
           user: { $ref: '#/components/schemas/PublicProfile' },
           role: { enum: ['OWNER', 'MODERATOR', 'MEMBER'] },
+          canPublish: { type: 'boolean' },
         },
       },
       Error: {

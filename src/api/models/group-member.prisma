@@ -3,6 +3,7 @@ model GroupMember {
   userId                BigInt            @map("user_id") @db.BigInt
   role                  GroupMemberRole   @default(MEMBER)
   status                GroupMemberStatus @default(ACTIVE)
+  canPublish            Boolean           @default(false) @map("can_publish")
   invitedByUserId       BigInt?           @map("invited_by_user_id") @db.BigInt
   statusChangedByUserId BigInt?           @map("status_changed_by_user_id") @db.BigInt
   statusReason          String?           @map("status_reason")

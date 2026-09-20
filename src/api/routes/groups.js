@@ -160,6 +160,22 @@ router.patch(
     ),
   ),
 );
+router.patch(
+  '/groups/:groupId/members/:userId/publishing',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await groups.changeMemberPublishing(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.userId, 'userId'),
+        req.auth,
+        req.body.canPublish,
+      ),
+    ),
+  ),
+);
 router.post(
   '/groups/:groupId/members/:userId/block',
   authenticate,

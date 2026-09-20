@@ -28,6 +28,22 @@ test('community creation is restricted to clergy or church accounts', () => {
   assert.match(groupModel, /churchAccountUserId\s+BigInt\?\s+@unique/);
 });
 
+test('community posts require ownership or an explicit publishing permission', () => {
+  const access = read('src/services/access.js');
+  const postsService = read('src/services/posts-service.js');
+  const groupsService = read('src/services/groups-service.js');
+  const groupsRoute = read('src/api/routes/groups.js');
+  const memberModel = read('src/api/models/group-member.prisma');
+
+  assert.match(access, /member\.role === 'OWNER' \|\| member\.canPublish === true/);
+  assert.match(access, /PUBLISHING_PERMISSION_REQUIRED/);
+  assert.match(postsService, /requireGroupPublisher\(prisma, groupId, auth\)/);
+  assert.match(groupsService, /async function changeMemberPublishing/);
+  assert.match(groupsService, /async function changeMemberPublishing[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
+  assert.match(groupsRoute, /members\/:userId\/publishing/);
+  assert.match(memberModel, /canPublish\s+Boolean\s+@default\(false\)/);
+});
+
 test('prayer schedule timezone contract is validated, public and audited', () => {
   const groupModel = read('src/api/models/group.prisma');
   const enums = read('src/api/models/enums.prisma');

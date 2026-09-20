@@ -18,6 +18,9 @@ function isOwner(member) {
 function isManager(member) {
   return isActive(member) && ['OWNER', 'MODERATOR'].includes(member.role);
 }
+function canPublish(member) {
+  return isActive(member) && (member.role === 'OWNER' || member.canPublish === true);
+}
 
 async function requireGroupVisible(db, groupId, auth) {
   const activeAuth = auth?.accountStatus === 'ACTIVE' ? auth : null;
@@ -37,6 +40,18 @@ async function requireGroupVisible(db, groupId, auth) {
 async function requireGroupMember(db, groupId, auth) {
   const context = await groupContext(db, groupId, auth.actorUserId);
   if (!context.group || context.group.status !== 'ACTIVE' || !isActive(context.member)) throw errors.notFound();
+  return context;
+}
+
+async function requireGroupPublisher(db, groupId, auth) {
+  const context = await groupContext(db, groupId, auth.actorUserId);
+  if (!context.group || context.group.status !== 'ACTIVE') throw errors.notFound();
+  if (!canPublish(context.member)) {
+    throw errors.forbidden(
+      'PUBLISHING_PERMISSION_REQUIRED',
+      'Публиковать записи может только владелец или участник с правом публикации',
+    );
+  }
   return context;
 }
 
@@ -69,8 +84,10 @@ module.exports = {
   isActive,
   isOwner,
   isManager,
+  canPublish,
   requireGroupVisible,
   requireGroupMember,
+  requireGroupPublisher,
   requireGroupManager,
   requireGroupOwner,
   requireConversationMember,

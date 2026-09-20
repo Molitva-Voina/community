@@ -52,6 +52,10 @@ ALTER TABLE community.groups VALIDATE CONSTRAINT chk_community_church_group_time
 `community.content.delete_any`. Роль `MODERATOR` и системная роль `content_moderator` этого destructive permission не
 получают.
 
+Создавать публикации может владелец сообщества либо активный участник, которому владелец явно выдал право через
+`PATCH /v1/groups/:groupId/members/:userId/publishing`. Обычная подписка не даёт права публикации. При выходе,
+блокировке, удалении или повторном вступлении участника выданное право сбрасывается.
+
 ## Локальный запуск
 
 Скопируйте `.env.example`, настройте PostgreSQL и служебные credentials, затем установите зависимости, примените

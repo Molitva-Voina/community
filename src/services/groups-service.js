@@ -3,7 +3,7 @@ const prisma = require('../config/prisma');
 const { errors } = require('../errors/app-error');
 const v = require('../utils/validation');
 const { page, result } = require('../utils/pagination');
-const { groupContext, isActive, isOwner, requireGroupManager } = require('./access');
+const { groupContext, isActive, isOwner, requireGroupManager, requireGroupOwner } = require('./access');
 const identityClient = require('../integrations/identity-client');
 const eventPublisher = require('../integrations/event-publisher');
 const attachments = require('./attachments-service');
@@ -66,7 +66,7 @@ async function listMyGroups(actorUserId, query) {
   });
   const normalized = rows.map((row) => ({
     id: row.groupId,
-    membership: { role: row.role, status: row.status },
+    membership: { role: row.role, status: row.status, canPublish: row.canPublish },
     ...row.group,
   }));
   return result(normalized, pagination.limit);
@@ -79,14 +79,24 @@ async function getGroup(groupId, auth) {
     select: {
       ...PUBLIC_GROUP_SELECT,
       ...(activeAuth
-        ? { members: { where: { userId: activeAuth.actorUserId }, select: { role: true, status: true }, take: 1 } }
+        ? {
+            members: {
+              where: { userId: activeAuth.actorUserId },
+              select: { role: true, status: true, canPublish: true },
+              take: 1,
+            },
+          }
         : {}),
     },
   });
   if (!group) throw errors.notFound();
   const membership = activeAuth
     ? group.members?.[0]
-      ? { role: group.members[0].role, status: group.members[0].status }
+      ? {
+          role: group.members[0].role,
+          status: group.members[0].status,
+          canPublish: group.members[0].canPublish,
+        }
       : null
     : undefined;
   return mapGroup(group, membership);
@@ -334,6 +344,7 @@ async function joinGroup(groupId, actorUserId) {
       update: {
         role: 'MEMBER',
         status: 'ACTIVE',
+        canPublish: false,
         joinedAt,
         leftAt: null,
         statusChangedByUserId: actorUserId,
@@ -367,7 +378,7 @@ async function leaveGroup(groupId, actorUserId) {
   await prisma.$transaction(async (tx) => {
     await tx.groupMember.update({
       where: { groupId_userId: { groupId, userId: actorUserId } },
-      data: { status: 'LEFT', leftAt: new Date(), statusChangedByUserId: actorUserId },
+      data: { status: 'LEFT', canPublish: false, leftAt: new Date(), statusChangedByUserId: actorUserId },
     });
     await tx.groupMemberEvent.create({
       data: {
@@ -392,7 +403,7 @@ async function listMembers(groupId, auth, query) {
     where: { groupId, status: 'ACTIVE', ...cursorWhere(pagination.cursor, 'userId') },
     orderBy: { userId: 'desc' },
     take: pagination.take,
-    select: { userId: true, role: true },
+    select: { userId: true, role: true, canPublish: true },
   });
   const cursorRows = rows.map((row) => ({ ...row, id: row.userId }));
   const paged = result(cursorRows, pagination.limit);
@@ -443,6 +454,39 @@ async function changeMemberRole(groupId, targetUserId, auth, role, reason) {
   return updated;
 }
 
+async function changeMemberPublishing(groupId, targetUserId, auth, canPublish) {
+  await requireGroupOwner(prisma, groupId, auth);
+  canPublish = v.boolean(canPublish, 'canPublish');
+  const target = await prisma.groupMember.findUnique({
+    where: { groupId_userId: { groupId, userId: targetUserId } },
+  });
+  if (!isActive(target) || target.role === 'OWNER') throw errors.notFound();
+  if (target.canPublish === canPublish) return target;
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.groupMember.update({
+      where: { groupId_userId: { groupId, userId: targetUserId } },
+      data: { canPublish },
+    });
+    await tx.groupMemberEvent.create({
+      data: {
+        groupId,
+        memberUserId: targetUserId,
+        actorUserId: auth.actorUserId,
+        action: 'PUBLISH_PERMISSION_CHANGED',
+        previousRole: target.role,
+        newRole: target.role,
+        metadata: { previousCanPublish: target.canPublish, canPublish },
+      },
+    });
+    await eventPublisher.record(tx, 'community.member.publish_permission_changed.v1', {
+      groupId: String(groupId),
+      userId: String(targetUserId),
+      canPublish,
+    });
+    return updated;
+  });
+}
+
 async function changeMemberStatus(groupId, targetUserId, auth, status, reason) {
   const { member: actor } = await requireGroupManager(prisma, groupId, auth);
   const target = await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId, userId: targetUserId } } });
@@ -455,6 +499,7 @@ async function changeMemberStatus(groupId, targetUserId, auth, status, reason) {
       where: { groupId_userId: { groupId, userId: targetUserId } },
       data: {
         status,
+        ...(['BLOCKED', 'REMOVED'].includes(status) ? { canPublish: false } : {}),
         statusChangedByUserId: auth.actorUserId,
         statusReason: reason,
         leftAt: status === 'REMOVED' ? new Date() : null,
@@ -497,12 +542,12 @@ async function transferOwnership(groupId, targetUserId, auth, reason) {
   await prisma.$transaction(async (tx) => {
     const changed = await tx.groupMember.updateMany({
       where: { groupId, userId: auth.actorUserId, role: 'OWNER', status: 'ACTIVE' },
-      data: { role: 'MODERATOR' },
+      data: { role: 'MODERATOR', canPublish: false },
     });
     if (changed.count !== 1) throw errors.conflict('STATE_CONFLICT');
     await tx.groupMember.update({
       where: { groupId_userId: { groupId, userId: targetUserId } },
-      data: { role: 'OWNER' },
+      data: { role: 'OWNER', canPublish: false },
     });
     await tx.groupMemberEvent.create({
       data: {
@@ -602,7 +647,7 @@ async function reviewJoinRequest(groupId, requestId, auth, approved, reason) {
       await tx.groupMember.upsert({
         where: { groupId_userId: { groupId, userId: request.userId } },
         create: { groupId, userId: request.userId, status: 'ACTIVE', role: 'MEMBER', joinedAt: new Date() },
-        update: { status: 'ACTIVE', role: 'MEMBER', joinedAt: new Date(), leftAt: null },
+        update: { status: 'ACTIVE', role: 'MEMBER', canPublish: false, joinedAt: new Date(), leftAt: null },
       });
       await tx.groupMemberEvent.create({
         data: {
@@ -700,6 +745,7 @@ async function acceptInvitation(actorUserId, token) {
       update: {
         status: 'ACTIVE',
         role: 'MEMBER',
+        canPublish: false,
         joinedAt: new Date(),
         leftAt: null,
         invitedByUserId: invitation.createdByUserId,
@@ -742,6 +788,7 @@ module.exports = {
   listMembers,
   listMemberEvents,
   changeMemberRole,
+  changeMemberPublishing,
   changeMemberStatus,
   transferOwnership,
   createJoinRequest,

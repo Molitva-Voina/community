@@ -2,7 +2,7 @@ const prisma = require('../config/prisma');
 const { errors } = require('../errors/app-error');
 const v = require('../utils/validation');
 const { page, result } = require('../utils/pagination');
-const { isOwner, requireGroupVisible, requireGroupMember } = require('./access');
+const { isOwner, requireGroupVisible, requireGroupMember, requireGroupPublisher } = require('./access');
 const { hasPermission } = require('../middleware/auth');
 const eventPublisher = require('../integrations/event-publisher');
 const attachmentsService = require('./attachments-service');
@@ -64,7 +64,7 @@ async function getPost(postId, auth) {
 
 async function createPost(groupId, auth, body) {
   v.object(body);
-  await requireGroupMember(prisma, groupId, auth);
+  await requireGroupPublisher(prisma, groupId, auth);
   return prisma.$transaction(async (tx) => {
     const post = await tx.post.create({
       data: {

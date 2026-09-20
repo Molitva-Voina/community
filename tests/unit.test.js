@@ -16,7 +16,7 @@ const { assertSafePayload, envelope } = require('../src/integrations/event-publi
 const { parseEnvelope } = require('../src/integrations/identity-event-consumer');
 const { detectMime, uploadInput } = require('../src/services/attachments-service');
 const { communityCreationMode } = require('../src/services/groups-service');
-const { requireGroupManager, requireGroupOwner } = require('../src/services/access');
+const { canPublish, requireGroupManager, requireGroupOwner, requireGroupPublisher } = require('../src/services/access');
 
 test('canonical direct pair is independent of user order', () => {
   assert.deepEqual(canonicalUserPair(9n, 2n), { userLowId: 2n, userHighId: 9n });
@@ -112,6 +112,26 @@ test('active community owner can manage the weekly schedule', async () => {
     permissions: new Set(),
   };
   assert.deepEqual(await requireGroupOwner(db, 7n, auth), { group, member });
+});
+
+test('only an active owner or explicitly appointed author can publish', async () => {
+  assert.equal(canPublish({ role: 'OWNER', status: 'ACTIVE', canPublish: false }), true);
+  assert.equal(canPublish({ role: 'MEMBER', status: 'ACTIVE', canPublish: true }), true);
+  assert.equal(canPublish({ role: 'MEMBER', status: 'ACTIVE', canPublish: false }), false);
+  assert.equal(canPublish({ role: 'MEMBER', status: 'LEFT', canPublish: true }), false);
+
+  const group = { id: 7n, status: 'ACTIVE' };
+  const member = { groupId: 7n, userId: 42n, role: 'MEMBER', status: 'ACTIVE', canPublish: false };
+  const db = {
+    group: { findUnique: async () => group },
+    groupMember: { findUnique: async () => member },
+  };
+  await assert.rejects(
+    () => requireGroupPublisher(db, 7n, { actorUserId: 42n }),
+    (error) => error.statusCode === 403 && error.code === 'PUBLISHING_PERMISSION_REQUIRED',
+  );
+  member.canPublish = true;
+  assert.deepEqual(await requireGroupPublisher(db, 7n, { actorUserId: 42n }), { group, member });
 });
 
 test('access claims require account status and fixed token field formats', () => {
