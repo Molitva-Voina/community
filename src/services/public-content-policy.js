@@ -182,6 +182,7 @@ function mapMember(row, profiles = new Map()) {
     user: profiles.get(String(row.userId)) ?? neutralProfile(row.userId),
     role: row.role,
     canPublish: row.canPublish === true,
+    canCreatePrayer: row.canCreatePrayer === true,
   };
 }
 

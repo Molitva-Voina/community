@@ -27,6 +27,7 @@ const endpointRows = [
   ['delete', '/v1/groups/{groupId}/membership', 'Выйти'],
   ['patch', '/v1/groups/{groupId}/members/{userId}/role', 'Изменить роль'],
   ['patch', '/v1/groups/{groupId}/members/{userId}/publishing', 'Выдать или отозвать право публикации'],
+  ['patch', '/v1/groups/{groupId}/members/{userId}/prayer-permission', 'Выдать или отозвать право создавать молитвы'],
   ['post', '/v1/groups/{groupId}/members/{userId}/block', 'Заблокировать участника'],
   ['post', '/v1/groups/{groupId}/members/{userId}/unblock', 'Разблокировать участника'],
   ['delete', '/v1/groups/{groupId}/members/{userId}', 'Удалить участника'],
@@ -165,6 +166,7 @@ const requestItemSchemas = new Map([
   ['put /v1/groups/{groupId}/schedule', 'GroupWeeklyScheduleReplaceRequest'],
   ['patch /v1/admin/groups/{groupId}/timezone', 'AdminTimezoneUpdateRequest'],
   ['patch /v1/groups/{groupId}/members/{userId}/publishing', 'PublishingPermissionRequest'],
+  ['patch /v1/groups/{groupId}/members/{userId}/prayer-permission', 'PrayerPermissionRequest'],
   ['patch /v1/posts/{postId}/comments-visibility', 'PostCommentsVisibilityRequest'],
   ['put /v1/posts/{postId}/like', 'PostLikeRequest'],
 ]);
@@ -435,11 +437,12 @@ module.exports = {
               {
                 type: 'object',
                 additionalProperties: false,
-                required: ['role', 'status', 'canPublish'],
+                required: ['role', 'status', 'canPublish', 'canCreatePrayer'],
                 properties: {
                   role: { enum: ['OWNER', 'MODERATOR', 'MEMBER'] },
                   status: { enum: ['INVITED', 'ACTIVE', 'BLOCKED', 'LEFT', 'REMOVED'] },
                   canPublish: { type: 'boolean' },
+                  canCreatePrayer: { type: 'boolean' },
                 },
               },
             ],
@@ -550,6 +553,12 @@ module.exports = {
         required: ['canPublish'],
         properties: { canPublish: { type: 'boolean' } },
       },
+      PrayerPermissionRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['canCreatePrayer'],
+        properties: { canCreatePrayer: { type: 'boolean' } },
+      },
       PostCommentsVisibilityRequest: {
         type: 'object',
         additionalProperties: false,
@@ -635,11 +644,12 @@ module.exports = {
       PublicMember: {
         type: 'object',
         additionalProperties: false,
-        required: ['user', 'role', 'canPublish'],
+        required: ['user', 'role', 'canPublish', 'canCreatePrayer'],
         properties: {
           user: { $ref: '#/components/schemas/PublicProfile' },
           role: { enum: ['OWNER', 'MODERATOR', 'MEMBER'] },
           canPublish: { type: 'boolean' },
+          canCreatePrayer: { type: 'boolean' },
         },
       },
       Error: {

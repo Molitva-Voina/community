@@ -66,7 +66,12 @@ async function listMyGroups(actorUserId, query) {
   });
   const normalized = rows.map((row) => ({
     id: row.groupId,
-    membership: { role: row.role, status: row.status, canPublish: row.canPublish },
+    membership: {
+      role: row.role,
+      status: row.status,
+      canPublish: row.canPublish,
+      canCreatePrayer: row.canCreatePrayer,
+    },
     ...row.group,
   }));
   return result(normalized, pagination.limit);
@@ -82,7 +87,7 @@ async function getGroup(groupId, auth) {
         ? {
             members: {
               where: { userId: activeAuth.actorUserId },
-              select: { role: true, status: true, canPublish: true },
+              select: { role: true, status: true, canPublish: true, canCreatePrayer: true },
               take: 1,
             },
           }
@@ -96,6 +101,7 @@ async function getGroup(groupId, auth) {
           role: group.members[0].role,
           status: group.members[0].status,
           canPublish: group.members[0].canPublish,
+          canCreatePrayer: group.members[0].canCreatePrayer,
         }
       : null
     : undefined;
@@ -345,6 +351,7 @@ async function joinGroup(groupId, actorUserId) {
         role: 'MEMBER',
         status: 'ACTIVE',
         canPublish: false,
+        canCreatePrayer: false,
         joinedAt,
         leftAt: null,
         statusChangedByUserId: actorUserId,
@@ -378,7 +385,13 @@ async function leaveGroup(groupId, actorUserId) {
   await prisma.$transaction(async (tx) => {
     await tx.groupMember.update({
       where: { groupId_userId: { groupId, userId: actorUserId } },
-      data: { status: 'LEFT', canPublish: false, leftAt: new Date(), statusChangedByUserId: actorUserId },
+      data: {
+        status: 'LEFT',
+        canPublish: false,
+        canCreatePrayer: false,
+        leftAt: new Date(),
+        statusChangedByUserId: actorUserId,
+      },
     });
     await tx.groupMemberEvent.create({
       data: {
@@ -403,7 +416,7 @@ async function listMembers(groupId, auth, query) {
     where: { groupId, status: 'ACTIVE', ...cursorWhere(pagination.cursor, 'userId') },
     orderBy: { userId: 'desc' },
     take: pagination.take,
-    select: { userId: true, role: true, canPublish: true },
+    select: { userId: true, role: true, canPublish: true, canCreatePrayer: true },
   });
   const cursorRows = rows.map((row) => ({ ...row, id: row.userId }));
   const paged = result(cursorRows, pagination.limit);
@@ -487,6 +500,39 @@ async function changeMemberPublishing(groupId, targetUserId, auth, canPublish) {
   });
 }
 
+async function changeMemberPrayerPermission(groupId, targetUserId, auth, canCreatePrayer) {
+  await requireGroupOwner(prisma, groupId, auth);
+  canCreatePrayer = v.boolean(canCreatePrayer, 'canCreatePrayer');
+  const target = await prisma.groupMember.findUnique({
+    where: { groupId_userId: { groupId, userId: targetUserId } },
+  });
+  if (!isActive(target) || target.role === 'OWNER') throw errors.notFound();
+  if (target.canCreatePrayer === canCreatePrayer) return target;
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.groupMember.update({
+      where: { groupId_userId: { groupId, userId: targetUserId } },
+      data: { canCreatePrayer },
+    });
+    await tx.groupMemberEvent.create({
+      data: {
+        groupId,
+        memberUserId: targetUserId,
+        actorUserId: auth.actorUserId,
+        action: 'PRAYER_PERMISSION_CHANGED',
+        previousRole: target.role,
+        newRole: target.role,
+        metadata: { previousCanCreatePrayer: target.canCreatePrayer, canCreatePrayer },
+      },
+    });
+    await eventPublisher.record(tx, 'community.member.prayer_permission_changed.v1', {
+      groupId: String(groupId),
+      userId: String(targetUserId),
+      canCreatePrayer,
+    });
+    return updated;
+  });
+}
+
 async function changeMemberStatus(groupId, targetUserId, auth, status, reason) {
   const { member: actor } = await requireGroupManager(prisma, groupId, auth);
   const target = await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId, userId: targetUserId } } });
@@ -499,7 +545,7 @@ async function changeMemberStatus(groupId, targetUserId, auth, status, reason) {
       where: { groupId_userId: { groupId, userId: targetUserId } },
       data: {
         status,
-        ...(['BLOCKED', 'REMOVED'].includes(status) ? { canPublish: false } : {}),
+        ...(['BLOCKED', 'REMOVED'].includes(status) ? { canPublish: false, canCreatePrayer: false } : {}),
         statusChangedByUserId: auth.actorUserId,
         statusReason: reason,
         leftAt: status === 'REMOVED' ? new Date() : null,
@@ -542,12 +588,12 @@ async function transferOwnership(groupId, targetUserId, auth, reason) {
   await prisma.$transaction(async (tx) => {
     const changed = await tx.groupMember.updateMany({
       where: { groupId, userId: auth.actorUserId, role: 'OWNER', status: 'ACTIVE' },
-      data: { role: 'MODERATOR', canPublish: false },
+      data: { role: 'MODERATOR', canPublish: false, canCreatePrayer: false },
     });
     if (changed.count !== 1) throw errors.conflict('STATE_CONFLICT');
     await tx.groupMember.update({
       where: { groupId_userId: { groupId, userId: targetUserId } },
-      data: { role: 'OWNER', canPublish: false },
+      data: { role: 'OWNER', canPublish: false, canCreatePrayer: false },
     });
     await tx.groupMemberEvent.create({
       data: {
@@ -647,7 +693,14 @@ async function reviewJoinRequest(groupId, requestId, auth, approved, reason) {
       await tx.groupMember.upsert({
         where: { groupId_userId: { groupId, userId: request.userId } },
         create: { groupId, userId: request.userId, status: 'ACTIVE', role: 'MEMBER', joinedAt: new Date() },
-        update: { status: 'ACTIVE', role: 'MEMBER', canPublish: false, joinedAt: new Date(), leftAt: null },
+        update: {
+          status: 'ACTIVE',
+          role: 'MEMBER',
+          canPublish: false,
+          canCreatePrayer: false,
+          joinedAt: new Date(),
+          leftAt: null,
+        },
       });
       await tx.groupMemberEvent.create({
         data: {
@@ -746,6 +799,7 @@ async function acceptInvitation(actorUserId, token) {
         status: 'ACTIVE',
         role: 'MEMBER',
         canPublish: false,
+        canCreatePrayer: false,
         joinedAt: new Date(),
         leftAt: null,
         invitedByUserId: invitation.createdByUserId,
@@ -789,6 +843,7 @@ module.exports = {
   listMemberEvents,
   changeMemberRole,
   changeMemberPublishing,
+  changeMemberPrayerPermission,
   changeMemberStatus,
   transferOwnership,
   createJoinRequest,

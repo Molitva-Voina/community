@@ -44,6 +44,20 @@ test('community posts require ownership or an explicit publishing permission', (
   assert.match(memberModel, /canPublish\s+Boolean\s+@default\(false\)/);
 });
 
+test('community owners can delegate prayer creation independently from post publishing', () => {
+  const groupsService = read('src/services/groups-service.js');
+  const groupsRoute = read('src/api/routes/groups.js');
+  const memberModel = read('src/api/models/group-member.prisma');
+
+  assert.match(groupsService, /async function changeMemberPrayerPermission/);
+  assert.match(
+    groupsService,
+    /async function changeMemberPrayerPermission[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/,
+  );
+  assert.match(groupsRoute, /members\/:userId\/prayer-permission/);
+  assert.match(memberModel, /canCreatePrayer\s+Boolean\s+@default\(false\)/);
+});
+
 test('post likes are unique per user and exposed through an authenticated endpoint', () => {
   const postsRoute = read('src/api/routes/posts.js');
   const postsService = read('src/services/posts-service.js');

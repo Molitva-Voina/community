@@ -42,6 +42,7 @@ enum MemberEventAction {
   JOINED                     @map("joined")
   ROLE_CHANGED               @map("role_changed")
   PUBLISH_PERMISSION_CHANGED @map("publish_permission_changed")
+  PRAYER_PERMISSION_CHANGED  @map("prayer_permission_changed")
   BLOCKED                    @map("blocked")
   UNBLOCKED                  @map("unblocked")
   LEFT                       @map("left")

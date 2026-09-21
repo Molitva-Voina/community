@@ -176,6 +176,22 @@ router.patch(
     ),
   ),
 );
+router.patch(
+  '/groups/:groupId/members/:userId/prayer-permission',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await groups.changeMemberPrayerPermission(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.userId, 'userId'),
+        req.auth,
+        req.body.canCreatePrayer,
+      ),
+    ),
+  ),
+);
 router.post(
   '/groups/:groupId/members/:userId/block',
   authenticate,

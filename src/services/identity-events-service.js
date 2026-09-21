@@ -66,6 +66,8 @@ async function applyEvent(tx, event) {
           // A suspended group may be ownerless until an administrator resolves it,
           // while the database invariant still requires every OWNER row to be ACTIVE.
           ...(member.role === 'OWNER' ? { role: 'MEMBER' } : {}),
+          canPublish: false,
+          canCreatePrayer: false,
           statusChangedByUserId: null,
           statusReason: event.type,
           leftAt: membershipStatus === 'REMOVED' ? event.occurredAt : null,
