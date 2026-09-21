@@ -1,6 +1,6 @@
 const prisma = require('../config/prisma');
 const v = require('../utils/validation');
-const { requireGroupVisible, requireGroupOwner } = require('./access');
+const { requireGroupVisible, requireGroupSettingsManager } = require('./access');
 const eventPublisher = require('../integrations/event-publisher');
 
 const MAX_WINDOWS = 35;
@@ -71,9 +71,15 @@ async function getGroupSchedule(groupId, auth) {
 
 async function replaceGroupSchedule(groupId, auth, body) {
   const normalized = normalizeSchedule(body);
-  await requireGroupOwner(prisma, groupId, auth);
+  const { group } = await requireGroupSettingsManager(prisma, groupId, auth);
   return prisma.$transaction(async (tx) => {
-    await tx.group.update({ where: { id: groupId }, data: { timezone: normalized.timezone } });
+    await tx.group.update({
+      where: { id: groupId },
+      data: {
+        timezone: normalized.timezone,
+        ...(!normalized.windows.length && group.autoPrayerSchedule ? { autoPrayerSchedule: false } : {}),
+      },
+    });
     await tx.groupScheduleWindow.deleteMany({ where: { groupId } });
     if (normalized.windows.length) {
       await tx.groupScheduleWindow.createMany({
@@ -92,4 +98,37 @@ async function replaceGroupSchedule(groupId, auth, body) {
   });
 }
 
-module.exports = { getGroupSchedule, replaceGroupSchedule, normalizeSchedule };
+async function listAutomaticPrayerSchedules() {
+  const groups = await prisma.group.findMany({
+    where: { status: 'ACTIVE', deletedAt: null, autoPrayerSchedule: true },
+    select: {
+      id: true,
+      name: true,
+      timezone: true,
+      members: {
+        where: { role: 'OWNER', status: 'ACTIVE' },
+        select: { userId: true },
+        take: 1,
+      },
+      scheduleWindows: {
+        orderBy: [{ weekday: 'asc' }, { startMinute: 'asc' }, { id: 'asc' }],
+        select: { id: true, weekday: true, startMinute: true, endMinute: true, label: true },
+      },
+    },
+  });
+  return groups.flatMap((group) => {
+    const owner = group.members[0];
+    if (!owner || !group.scheduleWindows.length) return [];
+    return [
+      {
+        groupId: group.id,
+        groupName: group.name,
+        ownerUserId: owner.userId,
+        timezone: group.timezone ?? DEFAULT_TIMEZONE,
+        windows: group.scheduleWindows,
+      },
+    ];
+  });
+}
+
+module.exports = { getGroupSchedule, replaceGroupSchedule, listAutomaticPrayerSchedules, normalizeSchedule };

@@ -21,6 +21,9 @@ function isManager(member) {
 function canPublish(member) {
   return isActive(member) && (member.role === 'OWNER' || member.canPublish === true);
 }
+function canManageSettings(member) {
+  return isActive(member) && (member.role === 'OWNER' || member.canManageSettings === true);
+}
 
 async function requireGroupVisible(db, groupId, auth) {
   const activeAuth = auth?.accountStatus === 'ACTIVE' ? auth : null;
@@ -70,6 +73,14 @@ async function requireGroupOwner(db, groupId, auth) {
   return context;
 }
 
+async function requireGroupSettingsManager(db, groupId, auth) {
+  const context = await groupContext(db, groupId, auth.actorUserId);
+  if (!context.group || context.group.status !== 'ACTIVE' || !canManageSettings(context.member)) {
+    throw errors.notFound();
+  }
+  return context;
+}
+
 async function requireConversationMember(db, conversationId, actorUserId) {
   const member = await db.conversationMember.findUnique({
     where: { conversationId_userId: { conversationId, userId: actorUserId } },
@@ -85,10 +96,12 @@ module.exports = {
   isOwner,
   isManager,
   canPublish,
+  canManageSettings,
   requireGroupVisible,
   requireGroupMember,
   requireGroupPublisher,
   requireGroupManager,
   requireGroupOwner,
+  requireGroupSettingsManager,
   requireConversationMember,
 };

@@ -26,6 +26,10 @@ router.get(
     ok(res, req, data.items, { nextCursor: data.nextCursor });
   }),
 );
+router.get(
+  '/automatic-prayer-schedules',
+  asyncHandler(async (req, res) => ok(res, req, await schedule.listAutomaticPrayerSchedules())),
+);
 router.post(
   '/groups',
   authenticate,
@@ -57,6 +61,13 @@ router.patch(
   authenticate,
   asyncHandler(async (req, res) =>
     ok(res, req, await groups.updateGroup(v.id(req.params.groupId, 'groupId'), req.auth, req.body)),
+  ),
+);
+router.patch(
+  '/groups/:groupId/settings',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await groups.updateGroupSettings(v.id(req.params.groupId, 'groupId'), req.auth, req.body)),
   ),
 );
 router.delete(
@@ -188,6 +199,22 @@ router.patch(
         v.id(req.params.userId, 'userId'),
         req.auth,
         req.body.canCreatePrayer,
+      ),
+    ),
+  ),
+);
+router.patch(
+  '/groups/:groupId/members/:userId/settings-permission',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await groups.changeMemberSettingsPermission(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.userId, 'userId'),
+        req.auth,
+        req.body.canManageSettings,
       ),
     ),
   ),

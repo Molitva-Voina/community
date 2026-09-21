@@ -58,6 +58,19 @@ test('community owners can delegate prayer creation independently from post publ
   assert.match(memberModel, /canCreatePrayer\s+Boolean\s+@default\(false\)/);
 });
 
+test('community owners can delegate settings while profile and images remain owner-only', () => {
+  const access = read('src/services/access.js');
+  const service = read('src/services/groups-service.js');
+  const route = read('src/api/routes/groups.js');
+  const memberModel = read('src/api/models/group-member.prisma');
+
+  assert.match(access, /member\.role === 'OWNER' \|\| member\.canManageSettings === true/);
+  assert.match(service, /async function updateGroupSettings[\s\S]*requireGroupSettingsManager/);
+  assert.match(service, /async function changeMemberSettingsPermission[\s\S]*requireGroupOwner/);
+  assert.match(route, /members\/:userId\/settings-permission/);
+  assert.match(memberModel, /canManageSettings\s+Boolean\s+@default\(false\)/);
+});
+
 test('post likes are unique per user and exposed through an authenticated endpoint', () => {
   const postsRoute = read('src/api/routes/posts.js');
   const postsService = read('src/services/posts-service.js');
@@ -114,7 +127,7 @@ test('prayer schedule timezone contract is validated, public and audited', () =>
   assert.doesNotMatch(publicPolicy, /churchAccountUserId:\s*row\.churchAccountUserId/);
 });
 
-test('community weekly schedule is independent from prayer sessions and owner-managed', () => {
+test('community weekly schedule is independent from prayer sessions and settings-manager controlled', () => {
   const model = read('src/api/models/group-schedule-window.prisma');
   const migration = read('src/api/models/migrations/20260918000000_weekly_group_schedule/migration.sql');
   const route = read('src/api/routes/groups.js');
@@ -129,12 +142,22 @@ test('community weekly schedule is independent from prayer sessions and owner-ma
   assert.match(migration, /end_minute" > "start_minute/);
   assert.match(route, /\/groups\/:groupId\/schedule/);
   assert.match(route, /replaceGroupSchedule/);
-  assert.match(service, /requireGroupOwner\(prisma, groupId, auth\)/);
-  assert.match(access, /async function requireGroupOwner/);
+  assert.match(service, /requireGroupSettingsManager\(prisma, groupId, auth\)/);
+  assert.match(access, /async function requireGroupSettingsManager/);
   assert.match(service, /Временные диапазоны одного дня не должны пересекаться/);
   assert.doesNotMatch(service, /prayerSession/);
   assert.match(openapi, /GroupWeeklyScheduleReplaceRequest/);
   assert.match(openapi, /put', '\/v1\/groups\/\{groupId\}\/schedule'/);
+});
+
+test('automatic prayer schedule is an explicit group setting exposed to the Prayer worker', () => {
+  const groupModel = read('src/api/models/group.prisma');
+  const route = read('src/api/routes/groups.js');
+  const schedule = read('src/services/group-schedule-service.js');
+  assert.match(groupModel, /autoPrayerSchedule\s+Boolean\s+@default\(false\)/);
+  assert.match(route, /automatic-prayer-schedules/);
+  assert.match(schedule, /async function listAutomaticPrayerSchedules/);
+  assert.match(schedule, /autoPrayerSchedule: true/);
 });
 
 test('weekly schedule normalizes ranges and rejects overlaps', () => {

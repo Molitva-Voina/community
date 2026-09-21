@@ -16,7 +16,14 @@ const { assertSafePayload, envelope } = require('../src/integrations/event-publi
 const { parseEnvelope } = require('../src/integrations/identity-event-consumer');
 const { detectMime, uploadInput } = require('../src/services/attachments-service');
 const { communityCreationMode } = require('../src/services/groups-service');
-const { canPublish, requireGroupManager, requireGroupOwner, requireGroupPublisher } = require('../src/services/access');
+const {
+  canManageSettings,
+  canPublish,
+  requireGroupManager,
+  requireGroupOwner,
+  requireGroupPublisher,
+  requireGroupSettingsManager,
+} = require('../src/services/access');
 
 test('canonical direct pair is independent of user order', () => {
   assert.deepEqual(canonicalUserPair(9n, 2n), { userLowId: 2n, userHighId: 9n });
@@ -114,6 +121,18 @@ test('active community owner can manage the weekly schedule', async () => {
   assert.deepEqual(await requireGroupOwner(db, 7n, auth), { group, member });
 });
 
+test('an active trusted member can manage settings without becoming owner', async () => {
+  assert.equal(canManageSettings({ role: 'MEMBER', status: 'ACTIVE', canManageSettings: true }), true);
+  assert.equal(canManageSettings({ role: 'MEMBER', status: 'LEFT', canManageSettings: true }), false);
+  const group = { id: 7n, status: 'ACTIVE' };
+  const member = { role: 'MEMBER', status: 'ACTIVE', canManageSettings: true };
+  const db = {
+    group: { findUnique: async () => group },
+    groupMember: { findUnique: async () => member },
+  };
+  assert.deepEqual(await requireGroupSettingsManager(db, 7n, { actorUserId: 42n }), { group, member });
+});
+
 test('only an active owner or explicitly appointed author can publish', async () => {
   assert.equal(canPublish({ role: 'OWNER', status: 'ACTIVE', canPublish: false }), true);
   assert.equal(canPublish({ role: 'MEMBER', status: 'ACTIVE', canPublish: true }), true);
@@ -198,6 +217,7 @@ test('public DTO mappers expose exact allowlisted keys recursively', () => {
       'body',
       'commentCount',
       'commentsHidden',
+      'commentsAllowed',
       'createdAt',
       'editedAt',
       'group',
@@ -209,6 +229,7 @@ test('public DTO mappers expose exact allowlisted keys recursively', () => {
     ].sort(),
   );
   assert.equal(mapped.commentsHidden, false);
+  assert.equal(mapped.commentsAllowed, true);
   assert.equal(mapped.likeCount, 2);
   assert.equal(mapped.likedByMe, false);
   assert.equal(policy.mapPost({ ...mapped, group: { id: 2n, name: 'G' }, commentsHidden: true }).commentCount, 0);

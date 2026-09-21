@@ -8,6 +8,7 @@ model Group {
   name                  String      @db.VarChar(100)
   description           String?
   allowComments         Boolean     @default(true) @map("allow_comments")
+  autoPrayerSchedule    Boolean     @default(false) @map("auto_prayer_schedule")
   avatarStorageKey      String?     @map("avatar_storage_key") @db.VarChar(700)
   coverStorageKey       String?     @map("cover_storage_key") @db.VarChar(700)
   avatarStoredObjectId  BigInt?     @unique @map("avatar_stored_object_id") @db.BigInt

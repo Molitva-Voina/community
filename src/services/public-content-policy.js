@@ -12,6 +12,8 @@ const PUBLIC_GROUP_SELECT = Object.freeze({
   description: true,
   groupType: true,
   timezone: true,
+  allowComments: true,
+  autoPrayerSchedule: true,
   churchAccountUserId: true,
   createdAt: true,
   updatedAt: true,
@@ -51,7 +53,7 @@ const PUBLIC_POST_SELECT = Object.freeze({
       likes: true,
     },
   },
-  group: { select: { id: true, name: true } },
+  group: { select: { id: true, name: true, allowComments: true } },
 });
 
 const PUBLIC_COMMENT_SELECT = Object.freeze({
@@ -103,6 +105,8 @@ function mapGroup(row, membership = undefined) {
     description: row.description ?? null,
     groupType: row.groupType,
     timezone: row.timezone ?? null,
+    allowComments: row.allowComments !== false,
+    autoPrayerSchedule: row.autoPrayerSchedule === true,
     isChurchCommunity: row.churchAccountUserId != null,
     avatarUrl: null,
     coverUrl: null,
@@ -155,6 +159,7 @@ function mapPost(row, profiles = new Map(), likedByMe = false) {
     title: row.title,
     body: row.body,
     commentsHidden: row.commentsHidden === true,
+    commentsAllowed: row.group.allowComments !== false && row.commentsHidden !== true,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     editedAt: row.editedAt ?? null,
@@ -183,6 +188,7 @@ function mapMember(row, profiles = new Map()) {
     role: row.role,
     canPublish: row.canPublish === true,
     canCreatePrayer: row.canCreatePrayer === true,
+    canManageSettings: row.canManageSettings === true,
   };
 }
 

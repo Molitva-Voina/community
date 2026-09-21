@@ -68,6 +68,7 @@ async function applyEvent(tx, event) {
           ...(member.role === 'OWNER' ? { role: 'MEMBER' } : {}),
           canPublish: false,
           canCreatePrayer: false,
+          canManageSettings: false,
           statusChangedByUserId: null,
           statusReason: event.type,
           leftAt: membershipStatus === 'REMOVED' ? event.occurredAt : null,
