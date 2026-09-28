@@ -6,9 +6,17 @@ const endpointRows = [
   ['get', '/v1/groups', 'Каталог публичных групп'],
   ['get', '/v1/groups/my', 'Мои группы'],
   ['get', '/v1/automatic-prayer-schedules', 'Расписания с автоматическим запуском молитв'],
+  ['get', '/v1/prayer-request-topics', 'Готовые темы молитвенных прошений'],
+  ['get', '/v1/prayer-requests/my', 'Мои молитвенные прошения'],
   ['post', '/v1/groups', 'Создать сообщество храма или священнослужителя'],
   ['get', '/v1/groups/{groupId}', 'Карточка группы'],
   ['get', '/v1/groups/{groupId}/schedule', 'Еженедельное расписание молитв'],
+  ['get', '/v1/groups/{groupId}/prayer-requests', 'Открытые молитвенные прошения сообщества'],
+  ['post', '/v1/groups/{groupId}/prayer-requests', 'Подать молитвенное прошение'],
+  ['get', '/v1/groups/{groupId}/prayer-requests/moderation', 'Очередь модерации молитвенных прошений'],
+  ['post', '/v1/groups/{groupId}/prayer-requests/{requestId}/approve', 'Одобрить молитвенное прошение'],
+  ['post', '/v1/groups/{groupId}/prayer-requests/{requestId}/reject', 'Отклонить молитвенное прошение'],
+  ['post', '/v1/groups/{groupId}/prayer-requests/{requestId}/close', 'Закрыть молитвенное прошение'],
   ['put', '/v1/groups/{groupId}/schedule', 'Заменить еженедельное расписание молитв'],
   ['patch', '/v1/groups/{groupId}', 'Изменить группу'],
   ['patch', '/v1/groups/{groupId}/settings', 'Изменить настройки сообщества'],
@@ -142,6 +150,8 @@ const confirmOperations = new Set([
 const optionalAuthOperations = new Set([
   'get /v1/groups',
   'get /v1/automatic-prayer-schedules',
+  'get /v1/prayer-request-topics',
+  'get /v1/groups/{groupId}/prayer-requests',
   'get /v1/groups/{groupId}',
   'get /v1/groups/{groupId}/schedule',
   'get /v1/feed',
@@ -162,6 +172,14 @@ const responseItemSchemas = new Map([
   ['get /v1/posts/{postId}', ['PublicPost', false]],
   ['get /v1/posts/{postId}/comments', ['PublicComment', true]],
   ['get /v1/groups/{groupId}/members', ['PublicMember', true]],
+  ['get /v1/prayer-request-topics', ['PrayerRequestTopic', true]],
+  ['get /v1/prayer-requests/my', ['PrayerRequestPrivate', true]],
+  ['get /v1/groups/{groupId}/prayer-requests', ['PrayerRequestPublic', true]],
+  ['post /v1/groups/{groupId}/prayer-requests', ['PrayerRequestPrivate', false]],
+  ['get /v1/groups/{groupId}/prayer-requests/moderation', ['PrayerRequestPrivate', true]],
+  ['post /v1/groups/{groupId}/prayer-requests/{requestId}/approve', ['PrayerRequestPrivate', false]],
+  ['post /v1/groups/{groupId}/prayer-requests/{requestId}/reject', ['PrayerRequestPrivate', false]],
+  ['post /v1/groups/{groupId}/prayer-requests/{requestId}/close', ['PrayerRequestPrivate', false]],
 ]);
 const requestItemSchemas = new Map([
   ['post /v1/groups', 'ReligiousCommunityCreateRequest'],
@@ -175,6 +193,9 @@ const requestItemSchemas = new Map([
   ['patch /v1/groups/{groupId}/members/{userId}/settings-permission', 'SettingsPermissionRequest'],
   ['patch /v1/posts/{postId}/comments-visibility', 'PostCommentsVisibilityRequest'],
   ['put /v1/posts/{postId}/like', 'PostLikeRequest'],
+  ['post /v1/groups/{groupId}/prayer-requests', 'PrayerRequestCreateRequest'],
+  ['post /v1/groups/{groupId}/prayer-requests/{requestId}/approve', 'PrayerRequestReviewRequest'],
+  ['post /v1/groups/{groupId}/prayer-requests/{requestId}/reject', 'PrayerRequestReviewRequest'],
 ]);
 
 function successSchema(method, path) {
@@ -504,6 +525,65 @@ module.exports = {
             },
           },
         },
+      },
+      PrayerRequestTopic: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'code', 'name', 'description'],
+        properties: {
+          id: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          code: { type: 'string', maxLength: 64 },
+          name: { type: 'string', maxLength: 120 },
+          description: { type: ['string', 'null'], maxLength: 500 },
+        },
+      },
+      PrayerRequestCreateRequest: {
+        type: 'object',
+        additionalProperties: false,
+        description: 'Ровно одно поле: готовая тема публикуется сразу, собственный текст отправляется на модерацию.',
+        properties: {
+          topicId: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          customText: { type: 'string', minLength: 10, maxLength: 2000 },
+        },
+        oneOf: [{ required: ['topicId'] }, { required: ['customText'] }],
+      },
+      PrayerRequestReviewRequest: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { reason: { type: 'string', minLength: 1, maxLength: 1000 } },
+      },
+      PrayerRequestPublic: {
+        type: 'object',
+        additionalProperties: true,
+        required: ['id', 'group', 'topic', 'text', 'status', 'createdAt'],
+        properties: {
+          id: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          group: {
+            type: 'object',
+            required: ['id', 'name'],
+            properties: { id: { type: 'string' }, name: { type: 'string' } },
+          },
+          topic: { oneOf: [{ $ref: '#/components/schemas/PrayerRequestTopic' }, { type: 'null' }] },
+          text: { type: 'string' },
+          status: { enum: ['PENDING', 'OPEN', 'REJECTED', 'CLOSED'], description: 'В публичной выдаче всегда OPEN' },
+          createdAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      PrayerRequestPrivate: {
+        allOf: [
+          { $ref: '#/components/schemas/PrayerRequestPublic' },
+          {
+            type: 'object',
+            required: ['requester', 'moderationReason', 'moderatedAt', 'closedAt'],
+            properties: {
+              requester: { $ref: '#/components/schemas/PublicProfile' },
+              status: { enum: ['PENDING', 'OPEN', 'REJECTED', 'CLOSED'] },
+              moderationReason: { type: ['string', 'null'] },
+              moderatedAt: { type: ['string', 'null'], format: 'date-time' },
+              closedAt: { type: ['string', 'null'], format: 'date-time' },
+            },
+          },
+        ],
       },
       ChurchGroupCreateRequest: {
         type: 'object',

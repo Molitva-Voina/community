@@ -1,6 +1,7 @@
 const express = require('express');
 const groups = require('../../services/groups-service');
 const schedule = require('../../services/group-schedule-service');
+const prayerRequests = require('../../services/prayer-requests-service');
 const attachments = require('../../services/attachments-service');
 const { authenticate, optionalAuthenticate } = require('../../middleware/auth');
 const asyncHandler = require('../../utils/async-handler');
@@ -30,6 +31,18 @@ router.get(
   '/automatic-prayer-schedules',
   asyncHandler(async (req, res) => ok(res, req, await schedule.listAutomaticPrayerSchedules())),
 );
+router.get(
+  '/prayer-request-topics',
+  asyncHandler(async (req, res) => ok(res, req, await prayerRequests.listTopics())),
+);
+router.get(
+  '/prayer-requests/my',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await prayerRequests.listMine(req.auth, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
 router.post(
   '/groups',
   authenticate,
@@ -47,6 +60,80 @@ router.get(
   optionalAuthenticate,
   asyncHandler(async (req, res) =>
     ok(res, req, await schedule.getGroupSchedule(v.id(req.params.groupId, 'groupId'), req.auth)),
+  ),
+);
+router.get(
+  '/groups/:groupId/prayer-requests',
+  optionalAuthenticate,
+  asyncHandler(async (req, res) => {
+    const data = await prayerRequests.listOpen(v.id(req.params.groupId, 'groupId'), req.auth, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+router.post(
+  '/groups/:groupId/prayer-requests',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    res
+      .status(201)
+      .json(success(req, await prayerRequests.create(v.id(req.params.groupId, 'groupId'), req.auth, req.body))),
+  ),
+);
+router.get(
+  '/groups/:groupId/prayer-requests/moderation',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await prayerRequests.listModeration(v.id(req.params.groupId, 'groupId'), req.auth, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+router.post(
+  '/groups/:groupId/prayer-requests/:requestId/approve',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await prayerRequests.review(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.requestId, 'requestId'),
+        req.auth,
+        true,
+        req.body?.reason,
+      ),
+    ),
+  ),
+);
+router.post(
+  '/groups/:groupId/prayer-requests/:requestId/reject',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await prayerRequests.review(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.requestId, 'requestId'),
+        req.auth,
+        false,
+        req.body?.reason,
+      ),
+    ),
+  ),
+);
+router.post(
+  '/groups/:groupId/prayer-requests/:requestId/close',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await prayerRequests.close(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.requestId, 'requestId'),
+        req.auth,
+      ),
+    ),
   ),
 );
 router.put(

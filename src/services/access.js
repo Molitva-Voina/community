@@ -81,6 +81,15 @@ async function requireGroupSettingsManager(db, groupId, auth) {
   return context;
 }
 
+async function requirePrayerRequestModerator(db, groupId, auth) {
+  const context = await groupContext(db, groupId, auth.actorUserId);
+  const elevated = hasPermission(auth, 'community.content.moderate');
+  if (!context.group || context.group.status !== 'ACTIVE' || (!canManageSettings(context.member) && !elevated)) {
+    throw errors.notFound();
+  }
+  return context;
+}
+
 async function requireConversationMember(db, conversationId, actorUserId) {
   const member = await db.conversationMember.findUnique({
     where: { conversationId_userId: { conversationId, userId: actorUserId } },
@@ -103,5 +112,6 @@ module.exports = {
   requireGroupManager,
   requireGroupOwner,
   requireGroupSettingsManager,
+  requirePrayerRequestModerator,
   requireConversationMember,
 };

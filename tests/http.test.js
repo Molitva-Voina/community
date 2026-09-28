@@ -30,6 +30,9 @@ test('health and OpenAPI endpoints expose stable contracts', async (t) => {
   );
   assert.deepEqual(document.paths['/v1/groups/{groupId}/members'].get.security, [{ bearerAuth: [] }]);
   assert.ok(document.components.schemas.PublicGroup);
+  assert.ok(document.components.schemas.PrayerRequestTopic);
+  assert.deepEqual(document.paths['/v1/groups/{groupId}/prayer-requests'].get.security, [{}, { bearerAuth: [] }]);
+  assert.deepEqual(document.paths['/v1/groups/{groupId}/prayer-requests'].post.security, [{ bearerAuth: [] }]);
   assert.ok(document.paths['/v1/admin/groups/{groupId}/timezone'].patch);
   assert.ok(document.components.schemas.PublicGroup.required.includes('timezone'));
   assert.deepEqual(document.components.schemas.AdminTimezoneUpdateRequest.required, ['timezone', 'reason']);

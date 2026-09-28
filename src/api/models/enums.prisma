@@ -38,17 +38,17 @@ enum GroupMemberStatus {
 }
 
 enum MemberEventAction {
-  INVITED                    @map("invited")
-  JOINED                     @map("joined")
-  ROLE_CHANGED               @map("role_changed")
-  PUBLISH_PERMISSION_CHANGED @map("publish_permission_changed")
-  PRAYER_PERMISSION_CHANGED  @map("prayer_permission_changed")
+  INVITED                     @map("invited")
+  JOINED                      @map("joined")
+  ROLE_CHANGED                @map("role_changed")
+  PUBLISH_PERMISSION_CHANGED  @map("publish_permission_changed")
+  PRAYER_PERMISSION_CHANGED   @map("prayer_permission_changed")
   SETTINGS_PERMISSION_CHANGED @map("settings_permission_changed")
-  BLOCKED                    @map("blocked")
-  UNBLOCKED                  @map("unblocked")
-  LEFT                       @map("left")
-  REMOVED                    @map("removed")
-  OWNERSHIP_TRANSFERRED      @map("ownership_transferred")
+  BLOCKED                     @map("blocked")
+  UNBLOCKED                   @map("unblocked")
+  LEFT                        @map("left")
+  REMOVED                     @map("removed")
+  OWNERSHIP_TRANSFERRED       @map("ownership_transferred")
 
   @@map("member_event_action")
   @@schema("community")
@@ -140,20 +140,32 @@ enum ReportStatus {
 }
 
 enum ModerationAction {
-  HIDE           @map("hide")
-  RESTORE        @map("restore")
-  SUSPEND        @map("suspend")
-  UNSUSPEND      @map("unsuspend")
-  ARCHIVE        @map("archive")
-  DELETE         @map("delete")
-  BLOCK          @map("block")
-  UNBLOCK        @map("unblock")
-  REMOVE_MEMBER  @map("remove_member")
-  CHANGE_ROLE    @map("change_role")
-  CHANGE_TIMEZONE @map("change_timezone")
-  RESOLVE_REPORT @map("resolve_report")
-  REJECT_REPORT  @map("reject_report")
+  HIDE                   @map("hide")
+  RESTORE                @map("restore")
+  SUSPEND                @map("suspend")
+  UNSUSPEND              @map("unsuspend")
+  ARCHIVE                @map("archive")
+  DELETE                 @map("delete")
+  BLOCK                  @map("block")
+  UNBLOCK                @map("unblock")
+  REMOVE_MEMBER          @map("remove_member")
+  CHANGE_ROLE            @map("change_role")
+  CHANGE_TIMEZONE        @map("change_timezone")
+  RESOLVE_REPORT         @map("resolve_report")
+  REJECT_REPORT          @map("reject_report")
+  APPROVE_PRAYER_REQUEST @map("approve_prayer_request")
+  REJECT_PRAYER_REQUEST  @map("reject_prayer_request")
 
   @@map("moderation_action")
+  @@schema("community")
+}
+
+enum PrayerRequestStatus {
+  PENDING  @map("pending")
+  OPEN     @map("open")
+  REJECTED @map("rejected")
+  CLOSED   @map("closed")
+
+  @@map("prayer_request_status")
   @@schema("community")
 }

@@ -23,7 +23,9 @@ const {
   requireGroupOwner,
   requireGroupPublisher,
   requireGroupSettingsManager,
+  requirePrayerRequestModerator,
 } = require('../src/services/access');
+const { normalizeCreate } = require('../src/services/prayer-requests-service');
 
 test('canonical direct pair is independent of user order', () => {
   assert.deepEqual(canonicalUserPair(9n, 2n), { userLowId: 2n, userHighId: 9n });
@@ -131,6 +133,30 @@ test('an active trusted member can manage settings without becoming owner', asyn
     groupMember: { findUnique: async () => member },
   };
   assert.deepEqual(await requireGroupSettingsManager(db, 7n, { actorUserId: 42n }), { group, member });
+});
+
+test('an active trusted member can moderate prayer requests', async () => {
+  const group = { id: 7n, status: 'ACTIVE' };
+  const member = { role: 'MEMBER', status: 'ACTIVE', canManageSettings: true };
+  const db = {
+    group: { findUnique: async () => group },
+    groupMember: { findUnique: async () => member },
+  };
+  assert.deepEqual(await requirePrayerRequestModerator(db, 7n, { actorUserId: 42n, permissions: new Set() }), {
+    group,
+    member,
+  });
+});
+
+test('prepared prayer request opens immediately while custom text requires moderation', () => {
+  assert.deepEqual(normalizeCreate({ topicId: '12' }), { topicId: 12n, customText: null, status: 'OPEN' });
+  assert.deepEqual(normalizeCreate({ customText: 'Помолитесь, пожалуйста, о моей семье' }), {
+    topicId: null,
+    customText: 'Помолитесь, пожалуйста, о моей семье',
+    status: 'PENDING',
+  });
+  assert.throws(() => normalizeCreate({ topicId: '12', customText: 'Двойное заполнение недопустимо' }));
+  assert.throws(() => normalizeCreate({}));
 });
 
 test('only an active owner or explicitly appointed author can publish', async () => {
