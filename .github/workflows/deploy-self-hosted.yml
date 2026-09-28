@@ -2,6 +2,8 @@ name: Deploy Community on production runner
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
