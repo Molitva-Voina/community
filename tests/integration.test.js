@@ -38,7 +38,6 @@ test('group -> member -> post -> comment transaction flow', { skip: !enabled }, 
       code: `integration-${Date.now()}`,
       name: 'Интеграционная готовая тема',
       description: 'Публикуется без ручного подтверждения',
-      sortOrder: 9999,
     });
     const readyRequest = await prayerRequests.create(group.id, memberAuth, { topicId: managedTopic.id });
     assert.equal(readyRequest.status, 'OPEN');

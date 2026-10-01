@@ -569,9 +569,8 @@ module.exports = {
           { $ref: '#/components/schemas/PrayerRequestTopic' },
           {
             type: 'object',
-            required: ['sortOrder', 'isActive', 'createdAt', 'updatedAt'],
+            required: ['isActive', 'createdAt', 'updatedAt'],
             properties: {
-              sortOrder: { type: 'integer', minimum: -100000, maximum: 100000 },
               isActive: { type: 'boolean' },
               createdAt: { type: 'string', format: 'date-time' },
               updatedAt: { type: 'string', format: 'date-time' },
@@ -587,7 +586,6 @@ module.exports = {
           code: { type: 'string', minLength: 2, maxLength: 64, pattern: '^[a-z0-9][a-z0-9_-]*$' },
           name: { type: 'string', minLength: 2, maxLength: 120 },
           description: { type: ['string', 'null'], maxLength: 500 },
-          sortOrder: { type: 'integer', minimum: -100000, maximum: 100000, default: 0 },
         },
       },
       PrayerRequestTopicUpdateRequest: {
@@ -597,7 +595,6 @@ module.exports = {
         properties: {
           name: { type: 'string', minLength: 2, maxLength: 120 },
           description: { type: ['string', 'null'], maxLength: 500 },
-          sortOrder: { type: 'integer', minimum: -100000, maximum: 100000 },
           isActive: { type: 'boolean' },
         },
       },

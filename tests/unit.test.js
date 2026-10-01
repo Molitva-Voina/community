@@ -187,11 +187,12 @@ test('moderators can extend and maintain the approved prayer request topics', ()
       code: 'family_support',
       name: 'О поддержке семьи',
       description: 'Просьба о помощи',
-      sortOrder: 0,
     },
   );
   assert.match(normalizeTopicCreate({ name: 'Новая тема' }).code, /^moderator-[a-f0-9]{20}$/);
-  assert.deepEqual(normalizeTopicUpdate({ isActive: false, sortOrder: 25 }), { isActive: false, sortOrder: 25 });
+  assert.deepEqual(normalizeTopicUpdate({ isActive: false }), { isActive: false });
+  assert.throws(() => normalizeTopicCreate({ name: 'Новая тема', sortOrder: 25 }));
+  assert.throws(() => normalizeTopicUpdate({ sortOrder: 25 }));
   assert.throws(() => normalizeTopicCreate({ code: 'невалидный код', name: 'Новая тема' }));
   assert.throws(() => normalizeTopicUpdate({}));
 });

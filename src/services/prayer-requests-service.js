@@ -34,7 +34,6 @@ function topicDto(topic, administrative = false) {
     description: topic.description ?? null,
   };
   if (administrative) {
-    dto.sortOrder = topic.sortOrder;
     dto.isActive = topic.isActive;
     dto.createdAt = topic.createdAt;
     dto.updatedAt = topic.updatedAt;
@@ -76,24 +75,20 @@ function topicCode(value) {
 
 function normalizeTopicCreate(body) {
   v.object(body);
-  exact(body, new Set(['code', 'name', 'description', 'sortOrder']));
+  exact(body, new Set(['code', 'name', 'description']));
   return {
     code: topicCode(body.code),
     name: v.string(body.name, 'name', { min: 2, max: 120 }),
     description: optionalDescription(body.description),
-    sortOrder: v.integer(body.sortOrder ?? 0, 'sortOrder', { min: -100000, max: 100000 }),
   };
 }
 
 function normalizeTopicUpdate(body) {
   v.object(body);
-  exact(body, new Set(['name', 'description', 'sortOrder', 'isActive']));
+  exact(body, new Set(['name', 'description', 'isActive']));
   const data = {};
   if (body.name !== undefined) data.name = v.string(body.name, 'name', { min: 2, max: 120 });
   if (body.description !== undefined) data.description = optionalDescription(body.description);
-  if (body.sortOrder !== undefined) {
-    data.sortOrder = v.integer(body.sortOrder, 'sortOrder', { min: -100000, max: 100000 });
-  }
   if (body.isActive !== undefined) data.isActive = v.boolean(body.isActive, 'isActive');
   if (!Object.keys(data).length) v.fail('body', 'Укажите хотя бы одно изменяемое поле');
   return data;
@@ -123,7 +118,7 @@ function privateDto(row, profiles = new Map()) {
 async function listTopics() {
   const rows = await prisma.prayerRequestTopic.findMany({
     where: { isActive: true, deletedAt: null },
-    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    orderBy: { id: 'asc' },
   });
   return rows.map((row) => topicDto(row));
 }
@@ -132,7 +127,7 @@ async function listTopicsForManagement(auth) {
   assertTopicManager(auth);
   const rows = await prisma.prayerRequestTopic.findMany({
     where: { deletedAt: null },
-    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    orderBy: { id: 'asc' },
   });
   return rows.map((row) => topicDto(row, true));
 }
