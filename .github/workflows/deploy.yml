@@ -36,57 +36,49 @@ jobs:
   deploy:
     if: github.event_name == 'workflow_dispatch'
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, molitva-production]
     timeout-minutes: 30
     environment: production
-    env:
-      SERVICE_NAME: community
-      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-      DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
-      DEPLOY_ROOT: ${{ vars.DEPLOY_ROOT || '/opt/molitva' }}
     steps:
-      - name: Configure SSH
-        env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-        run: |
-          set -Eeuo pipefail
-          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
-          test -n "$DEPLOY_SSH_KEY" && test -n "$DEPLOY_KNOWN_HOSTS"
-          [[ "$DEPLOY_ROOT" =~ ^/[A-Za-z0-9._/-]+$ && "$DEPLOY_ROOT" != *..* ]]
-          install -d -m 700 "$HOME/.ssh"
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy_key"
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/deploy_key" "$HOME/.ssh/known_hosts"
-
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Deploy Community
         run: |
           set -Eeuo pipefail
-          ssh_args=(-i "$HOME/.ssh/deploy_key" -p "$DEPLOY_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes)
-          ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "bash -s -- '$DEPLOY_ROOT' '$SERVICE_NAME' '$GITHUB_SHA' '$GITHUB_REF_NAME'" <<'REMOTE'
-          set -Eeuo pipefail
-          deploy_root="$1"; service="$2"; commit_sha="$3"; ref_name="$4"
-          repo_dir="$deploy_root/repositories/$service"
+          service=community
+          deploy_root=/opt/molitva
           env_file="$deploy_root/config/.env.prod"
-          [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]]
-          [[ -d "$repo_dir/.git" ]] || { echo "Missing repository: $repo_dir" >&2; exit 1; }
+          release_dir="$deploy_root/releases/services/$service/$GITHUB_SHA"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ -f "$env_file" ]] || { echo "Missing production config: $env_file" >&2; exit 1; }
-          mkdir -p "$deploy_root/state"
+
+          if [[ ! -f "$release_dir/.release-ready" ]]; then
+            [[ ! -e "$release_dir" ]] || { echo "Incomplete release exists: $release_dir" >&2; exit 1; }
+            incoming="$release_dir.incoming-$GITHUB_RUN_ATTEMPT"
+            install -d -m 750 "$incoming"
+            git archive --format=tar HEAD | tar -xf - -C "$incoming"
+            touch "$incoming/.release-ready"
+            mv -T "$incoming" "$release_dir"
+          fi
+
+          install -d -m 750 "$deploy_root/state"
           exec 9>"$deploy_root/state/deploy.lock"
-          flock -w 900 9
-          [[ -z "$(git -C "$repo_dir" status --porcelain --untracked-files=all)" ]] || {
-            echo "Repository contains local changes: $repo_dir" >&2
-            exit 1
-          }
-          git -C "$repo_dir" fetch --prune origin "$ref_name"
-          git -C "$repo_dir" cat-file -e "$commit_sha^{commit}"
-          git -C "$repo_dir" checkout --detach "$commit_sha"
+          flock -w 1800 9
           docker network inspect molitva-backend >/dev/null 2>&1 || docker network create molitva-backend
-          compose=(docker compose --env-file "$env_file" --project-directory "$repo_dir" -f "$repo_dir/docker-compose.yml" -f "$repo_dir/docker-compose.production.yml")
+          compose=(docker compose --env-file "$env_file" --project-directory "$release_dir" -f "$release_dir/docker-compose.yml" -f "$release_dir/docker-compose.production.yml")
+          report_failure() {
+            local status=$?
+            if (( status != 0 )); then
+              "${compose[@]}" ps --all || true
+              "${compose[@]}" logs --no-color --tail=200 community || true
+            fi
+            return "$status"
+          }
+          trap report_failure EXIT
           "${compose[@]}" config --quiet
           "${compose[@]}" up -d --build --remove-orphans --wait --wait-timeout 300
+          "${compose[@]}" exec -T community node -e "fetch('http://127.0.0.1:3001/ready').then(async r=>{if(!r.ok)throw new Error(await r.text())}).catch(e=>{console.error(e);process.exit(1)})"
           "${compose[@]}" ps
-          printf '%s\n' "$commit_sha" > "$deploy_root/state/$service.sha"
-          REMOTE
+          trap - EXIT
+          printf '%s\n' "$GITHUB_SHA" > "$deploy_root/state/$service.sha"
