@@ -75,11 +75,17 @@ test('approved prayer topics support safe pool removal and miracles have a moder
   const prayerModel = read('src/api/models/prayer-request.prisma');
   const miracleModel = read('src/api/models/miracle.prisma');
   const migration = read('src/api/models/migrations/20261001160000_miracles_and_prayer_topic_deletion/migration.sql');
+  const restoreMigration = read(
+    'src/api/models/migrations/20261001180000_restore_default_prayer_request_topics/migration.sql',
+  );
   const groupsRoute = read('src/api/routes/groups.js');
   const miracleRoute = read('src/api/routes/miracles.js');
   const miracleService = read('src/services/miracles-service.js');
 
   assert.match(prayerModel, /deletedAt\s+DateTime\?/);
+  assert.match(restoreMigration, /ON CONFLICT \("code"\) DO UPDATE SET/);
+  assert.match(restoreMigration, /"deleted_at" = NULL/);
+  assert.match(restoreMigration, /'thanksgiving', 'Благодарственная молитва'/);
   assert.match(groupsRoute, /deleteTopic/);
   assert.match(groupsRoute, /admin\/prayer-requests\/moderation/);
   assert.match(miracleModel, /model Miracle/);
