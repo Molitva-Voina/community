@@ -58,7 +58,7 @@ app.get(
       eventPublisher.health(),
     ]);
     const details = {
-      database: { available: false },
+      database: { available: false, schemaReady: false },
       storage,
       malwareScanner,
       eventBus,
@@ -66,12 +66,41 @@ app.get(
       notifications: { enabled: settings.notifications.enabled },
     };
     try {
-      await prisma.$queryRaw`SELECT 1`;
+      const schema = await prisma.$queryRaw`
+        SELECT
+          to_regclass('community.prayer_requests') IS NOT NULL AS prayer_requests,
+          EXISTS (
+            SELECT 1
+            FROM pg_type t
+            JOIN pg_enum e ON e.enumtypid = t.oid
+            JOIN pg_namespace n ON n.oid = t.typnamespace
+            WHERE n.nspname = 'community'
+              AND t.typname = 'moderation_action'
+              AND e.enumlabel = 'approve_prayer_request'
+          ) AS approve_action,
+          EXISTS (
+            SELECT 1
+            FROM pg_type t
+            JOIN pg_enum e ON e.enumtypid = t.oid
+            JOIN pg_namespace n ON n.oid = t.typnamespace
+            WHERE n.nspname = 'community'
+              AND t.typname = 'moderation_action'
+              AND e.enumlabel = 'reject_prayer_request'
+          ) AS reject_action
+      `;
       details.database.available = true;
+      details.database.schemaReady = Boolean(
+        schema[0]?.prayer_requests && schema[0]?.approve_action && schema[0]?.reject_action,
+      );
     } catch {
       return res.status(503).json(success(req, { status: 'not_ready', dependencies: details }));
     }
-    if (!details.storage.available || !details.malwareScanner.available || !details.eventBus.available) {
+    if (
+      !details.database.schemaReady ||
+      !details.storage.available ||
+      !details.malwareScanner.available ||
+      !details.eventBus.available
+    ) {
       return res.status(503).json(success(req, { status: 'not_ready', dependencies: details }));
     }
     return res.json(success(req, { status: 'ready', dependencies: details }));

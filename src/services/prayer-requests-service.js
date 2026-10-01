@@ -25,7 +25,7 @@ function normalizeCreate(body) {
 
 function topicDto(topic) {
   return {
-    id: topic.id,
+    id: String(topic.id),
     code: topic.code,
     name: topic.name,
     description: topic.description ?? null,
@@ -34,8 +34,8 @@ function topicDto(topic) {
 
 function publicDto(row) {
   return {
-    id: row.id,
-    group: row.group ? { id: row.group.id, name: row.group.name } : { id: row.groupId },
+    id: String(row.id),
+    group: row.group ? { id: String(row.group.id), name: row.group.name } : { id: String(row.groupId) },
     topic: row.topic ? topicDto(row.topic) : null,
     text: row.customText ?? row.topic?.name ?? '',
     status: row.status,

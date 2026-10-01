@@ -120,7 +120,7 @@ function mapGroup(row, membership = undefined) {
 }
 
 function neutralProfile(userId) {
-  return { id: userId, displayName: 'Пользователь', avatarUrl: null };
+  return { id: String(userId), displayName: 'Пользователь', avatarUrl: null };
 }
 
 function profileMap(profiles) {
@@ -128,7 +128,7 @@ function profileMap(profiles) {
     profiles.map((profile) => [
       String(profile.id),
       {
-        id: profile.id,
+        id: String(profile.id),
         displayName: profile.displayName || 'Пользователь',
         avatarUrl: profile.avatarUrl ?? null,
       },

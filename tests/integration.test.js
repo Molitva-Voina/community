@@ -11,6 +11,8 @@ test('group -> member -> post -> comment transaction flow', { skip: !enabled }, 
   const prisma = require('../src/config/prisma');
   const groups = require('../src/services/groups-service');
   const posts = require('../src/services/posts-service');
+  const prayerRequests = require('../src/services/prayer-requests-service');
+  const { success } = require('../src/utils/json');
   const owner = 900000000001n;
   const member = 900000000002n;
   const ownerAuth = { actorUserId: owner, roles: new Set(), permissions: new Set(), accountStatus: 'ACTIVE' };
@@ -22,6 +24,29 @@ test('group -> member -> post -> comment transaction flow', { skip: !enabled }, 
     const comment = await posts.createComment(post.id, memberAuth, { body: 'Comment' });
     assert.equal(comment.authorUserId, member);
     assert.equal(await prisma.groupMember.count({ where: { groupId: group.id, status: 'ACTIVE' } }), 2);
+    const myGroups = await groups.listMyGroups(member, { limit: '20' });
+    assert.equal(myGroups.items.find((item) => item.id === group.id)?.memberCount, 2);
+
+    const pending = await prayerRequests.create(group.id, memberAuth, {
+      customText: 'Интеграционное прошение, требующее решения модератора',
+    });
+    assert.doesNotThrow(() => JSON.stringify(success({ id: 'integration-request' }, pending)));
+    const mine = await prayerRequests.listMine(memberAuth, { limit: '20' });
+    assert.ok(mine.items.some((item) => item.id === pending.id));
+    const approved = await prayerRequests.review(group.id, BigInt(pending.id), ownerAuth, true);
+    assert.equal(approved.status, 'OPEN');
+
+    const secondPending = await prayerRequests.create(group.id, memberAuth, {
+      customText: 'Второе интеграционное прошение для проверки отклонения',
+    });
+    const rejected = await prayerRequests.review(
+      group.id,
+      BigInt(secondPending.id),
+      ownerAuth,
+      false,
+      'Проверка полного цикла отклонения',
+    );
+    assert.equal(rejected.status, 'REJECTED');
   } finally {
     await prisma.group.delete({ where: { id: group.id } });
     await prisma.$disconnect();

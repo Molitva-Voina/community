@@ -69,19 +69,25 @@ async function listMyGroups(actorUserId, query) {
     where: { userId: actorUserId, ...cursorWhere(pagination.cursor, 'groupId') },
     orderBy: [{ groupId: 'desc' }],
     take: pagination.take,
-    include: { group: true },
+    select: {
+      groupId: true,
+      role: true,
+      status: true,
+      canPublish: true,
+      canCreatePrayer: true,
+      canManageSettings: true,
+      group: { select: PUBLIC_GROUP_SELECT },
+    },
   });
-  const normalized = rows.map((row) => ({
-    id: row.groupId,
-    membership: {
+  const normalized = rows.map((row) =>
+    mapGroup(row.group, {
       role: row.role,
       status: row.status,
       canPublish: row.canPublish,
       canCreatePrayer: row.canCreatePrayer,
       canManageSettings: row.canManageSettings,
-    },
-    ...row.group,
-  }));
+    }),
+  );
   return result(normalized, pagination.limit);
 }
 
