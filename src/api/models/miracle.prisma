@@ -1,0 +1,20 @@
+model Miracle {
+  id                BigInt        @id @default(autoincrement()) @db.BigInt
+  authorUserId      BigInt        @map("author_user_id") @db.BigInt
+  title             String        @db.VarChar(180)
+  body              String
+  status            MiracleStatus @default(PENDING)
+  trustedAuthor     Boolean       @default(false) @map("trusted_author")
+  authorAccountKind String?       @map("author_account_kind") @db.VarChar(20)
+  moderatedByUserId BigInt?       @map("moderated_by_user_id") @db.BigInt
+  moderatedAt       DateTime?     @map("moderated_at") @db.Timestamptz(6)
+  moderationReason  String?       @map("moderation_reason") @db.VarChar(1000)
+  publishedAt       DateTime?     @map("published_at") @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, publishedAt(sort: Desc), id(sort: Desc)], map: "idx_community_miracles_publication")
+  @@index([authorUserId, createdAt(sort: Desc), id(sort: Desc)], map: "idx_community_miracles_author")
+  @@map("miracles")
+  @@schema("community")
+}

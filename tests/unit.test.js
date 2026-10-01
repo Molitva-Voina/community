@@ -26,11 +26,17 @@ const {
   requirePrayerRequestModerator,
 } = require('../src/services/access');
 const {
+  assertGlobalPrayerModerator,
   assertTopicManager,
   normalizeCreate,
   normalizeTopicCreate,
   normalizeTopicUpdate,
 } = require('../src/services/prayer-requests-service');
+const {
+  assertModerator: assertMiracleModerator,
+  isTrustedAuthor,
+  normalizeCreate: normalizeMiracleCreate,
+} = require('../src/services/miracles-service');
 
 test('canonical direct pair is independent of user order', () => {
   assert.deepEqual(canonicalUserPair(9n, 2n), { userLowId: 2n, userHighId: 9n });
@@ -170,6 +176,7 @@ test('moderators can extend and maintain the approved prayer request topics', ()
     permissions: new Set(['prayer.moderation.manage']),
   };
   assert.doesNotThrow(() => assertTopicManager(moderator));
+  assert.doesNotThrow(() => assertGlobalPrayerModerator(moderator));
   assert.throws(
     () => assertTopicManager({ accountStatus: 'ACTIVE', permissions: new Set() }),
     (error) => error.code === 'PRAYER_TOPIC_MANAGEMENT_REQUIRED',
@@ -187,6 +194,27 @@ test('moderators can extend and maintain the approved prayer request topics', ()
   assert.deepEqual(normalizeTopicUpdate({ isActive: false, sortOrder: 25 }), { isActive: false, sortOrder: 25 });
   assert.throws(() => normalizeTopicCreate({ code: 'невалидный код', name: 'Новая тема' }));
   assert.throws(() => normalizeTopicUpdate({}));
+});
+
+test('miracles distinguish trusted religious authors from moderated users', () => {
+  assert.equal(isTrustedAuthor({ accountKind: 'CHURCH', reviewStatus: 'APPROVED' }), true);
+  assert.equal(isTrustedAuthor({ accountKind: 'CLERGY', reviewStatus: 'APPROVED' }), true);
+  assert.equal(isTrustedAuthor({ accountKind: 'CLERGY', reviewStatus: 'PENDING' }), false);
+  assert.equal(isTrustedAuthor({ accountKind: 'LAYPERSON', reviewStatus: 'NOT_REQUIRED' }), false);
+  assert.deepEqual(
+    normalizeMiracleCreate({
+      title: 'Помощь в трудный час',
+      body: 'Господь помог нашей семье пройти это испытание вместе.',
+    }),
+    { title: 'Помощь в трудный час', body: 'Господь помог нашей семье пройти это испытание вместе.' },
+  );
+  assert.doesNotThrow(() =>
+    assertMiracleModerator({ accountStatus: 'ACTIVE', permissions: new Set(['community.content.moderate']) }),
+  );
+  assert.throws(
+    () => assertMiracleModerator({ accountStatus: 'ACTIVE', permissions: new Set() }),
+    (error) => error.code === 'MIRACLE_MODERATION_REQUIRED',
+  );
 });
 
 test('only an active owner or explicitly appointed author can publish', async () => {

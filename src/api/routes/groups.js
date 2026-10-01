@@ -54,6 +54,21 @@ router.patch(
     ok(res, req, await prayerRequests.updateTopic(v.id(req.params.topicId, 'topicId'), req.auth, req.body)),
   ),
 );
+router.delete(
+  '/admin/prayer-request-topics/:topicId',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await prayerRequests.deleteTopic(v.id(req.params.topicId, 'topicId'), req.auth)),
+  ),
+);
+router.get(
+  '/admin/prayer-requests/moderation',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await prayerRequests.listGlobalModeration(req.auth, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
 router.get(
   '/prayer-requests/my',
   authenticate,

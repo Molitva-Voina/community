@@ -1,0 +1,170 @@
+const prisma = require('../config/prisma');
+const v = require('../utils/validation');
+const { errors } = require('../errors/app-error');
+const { page, result } = require('../utils/pagination');
+const identityClient = require('../integrations/identity-client');
+const { loadProfileMap, neutralProfile } = require('./public-content-policy');
+
+const trustedAccountKinds = new Set(['CLERGY', 'CHURCH']);
+
+function isTrustedAuthor(author) {
+  return trustedAccountKinds.has(author?.accountKind) && author?.reviewStatus === 'APPROVED';
+}
+
+function exact(body, allowed) {
+  for (const key of Object.keys(body)) if (!allowed.has(key)) v.fail(key, 'Неизвестное поле');
+}
+
+function normalizeCreate(body) {
+  v.object(body);
+  exact(body, new Set(['title', 'body']));
+  return {
+    title: v.string(body.title, 'title', { min: 5, max: 180 }),
+    body: v.string(body.body, 'body', { min: 30, max: 10000 }),
+  };
+}
+
+function assertModerator(auth) {
+  if (
+    auth?.accountStatus !== 'ACTIVE' ||
+    !(auth.permissions?.has('*') || auth.permissions?.has('community.content.moderate'))
+  ) {
+    throw errors.forbidden('MIRACLE_MODERATION_REQUIRED', 'Недостаточно прав для модерации свидетельств о чудесах');
+  }
+}
+
+function publicDto(row, profiles = new Map()) {
+  return {
+    id: String(row.id),
+    title: row.title,
+    body: row.body,
+    status: row.status,
+    trustedAuthor: row.trustedAuthor,
+    authorAccountKind: row.authorAccountKind ?? null,
+    author: profiles.get(String(row.authorUserId)) ?? neutralProfile(row.authorUserId),
+    publishedAt: row.publishedAt,
+    createdAt: row.createdAt,
+  };
+}
+
+function privateDto(row, profiles = new Map()) {
+  return {
+    ...publicDto(row, profiles),
+    moderationReason: row.moderationReason ?? null,
+    moderatedAt: row.moderatedAt ?? null,
+  };
+}
+
+async function profilesFor(rows) {
+  return loadProfileMap(rows.map((row) => row.authorUserId));
+}
+
+async function listPublic(query) {
+  const paging = page(query);
+  const rows = await prisma.miracle.findMany({
+    where: { status: 'PUBLISHED' },
+    orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+    take: paging.take,
+    ...(paging.cursor ? { cursor: { id: paging.cursor.id }, skip: 1 } : {}),
+  });
+  const paged = result(rows, paging.limit);
+  const profiles = await profilesFor(paged.items);
+  return { ...paged, items: paged.items.map((row) => publicDto(row, profiles)) };
+}
+
+async function listMine(auth, query) {
+  const paging = page(query);
+  const rows = await prisma.miracle.findMany({
+    where: { authorUserId: auth.actorUserId },
+    orderBy: { id: 'desc' },
+    take: paging.take,
+    ...(paging.cursor ? { cursor: { id: paging.cursor.id }, skip: 1 } : {}),
+  });
+  const paged = result(rows, paging.limit);
+  const profiles = await profilesFor(paged.items);
+  return { ...paged, items: paged.items.map((row) => privateDto(row, profiles)) };
+}
+
+async function create(auth, body) {
+  const input = normalizeCreate(body);
+  const author = await identityClient.verifyUserAvailability(auth.actorUserId);
+  const trusted = isTrustedAuthor(author);
+  const now = new Date();
+  const row = await prisma.miracle.create({
+    data: {
+      authorUserId: auth.actorUserId,
+      ...input,
+      status: trusted ? 'PUBLISHED' : 'PENDING',
+      trustedAuthor: trusted,
+      authorAccountKind: author.accountKind,
+      publishedAt: trusted ? now : null,
+    },
+  });
+  const profile = {
+    id: String(auth.actorUserId),
+    displayName: author.profile?.displayName ?? 'Пользователь',
+    avatarUrl: null,
+  };
+  return privateDto(row, new Map([[profile.id, profile]]));
+}
+
+async function listModeration(auth, query) {
+  assertModerator(auth);
+  const paging = page(query);
+  const rows = await prisma.miracle.findMany({
+    where: { status: 'PENDING' },
+    orderBy: { id: 'asc' },
+    take: paging.take,
+    ...(paging.cursor ? { cursor: { id: paging.cursor.id }, skip: 1 } : {}),
+  });
+  const paged = result(rows, paging.limit);
+  const profiles = await profilesFor(paged.items);
+  return { ...paged, items: paged.items.map((row) => privateDto(row, profiles)) };
+}
+
+async function review(miracleId, auth, approved, rawReason) {
+  assertModerator(auth);
+  const reason = rawReason == null || rawReason === '' ? null : v.string(rawReason, 'reason', { min: 1, max: 1000 });
+  if (!approved && !reason) v.fail('reason', 'Укажите причину отклонения');
+  const row = await prisma.$transaction(async (tx) => {
+    const current = await tx.miracle.findUnique({ where: { id: miracleId } });
+    if (!current) throw errors.notFound('MIRACLE_NOT_FOUND', 'Свидетельство о чуде не найдено');
+    if (current.status !== 'PENDING') {
+      throw errors.conflict('MIRACLE_ALREADY_REVIEWED', 'Свидетельство уже рассмотрено');
+    }
+    const now = new Date();
+    const updated = await tx.miracle.update({
+      where: { id: miracleId },
+      data: {
+        status: approved ? 'PUBLISHED' : 'REJECTED',
+        publishedAt: approved ? now : null,
+        moderatedByUserId: auth.actorUserId,
+        moderatedAt: now,
+        moderationReason: reason,
+      },
+    });
+    await tx.moderationEvent.create({
+      data: {
+        targetType: 'MIRACLE',
+        targetId: miracleId,
+        actorUserId: auth.actorUserId,
+        action: approved ? 'APPROVE_MIRACLE' : 'REJECT_MIRACLE',
+        reason,
+      },
+    });
+    return updated;
+  });
+  const profiles = await profilesFor([row]);
+  return privateDto(row, profiles);
+}
+
+module.exports = {
+  listPublic,
+  listMine,
+  create,
+  listModeration,
+  review,
+  normalizeCreate,
+  assertModerator,
+  isTrustedAuthor,
+};

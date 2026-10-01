@@ -23,6 +23,7 @@ const conversationsRouter = require('./api/routes/conversations');
 const reportsRouter = require('./api/routes/reports');
 const adminRouter = require('./api/routes/admin');
 const internalRouter = require('./api/routes/internal');
+const miraclesRouter = require('./api/routes/miracles');
 const { errors } = require('./errors/app-error');
 const { serviceJwks } = require('./integrations/service-token');
 
@@ -138,7 +139,7 @@ app.use(
   rateLimit,
   idempotency,
 );
-app.use('/v1', groupsRouter, postsRouter, conversationsRouter, reportsRouter, adminRouter);
+app.use('/v1', groupsRouter, miraclesRouter, postsRouter, conversationsRouter, reportsRouter, adminRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

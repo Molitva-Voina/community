@@ -51,6 +51,15 @@ function assertTopicManager(auth) {
   }
 }
 
+function assertGlobalPrayerModerator(auth) {
+  if (
+    auth?.accountStatus !== 'ACTIVE' ||
+    !topicManagementPermissions.some((permission) => auth.permissions?.has('*') || auth.permissions?.has(permission))
+  ) {
+    throw errors.forbidden('PRAYER_REQUEST_MODERATION_REQUIRED', 'Недостаточно прав для модерации прошений');
+  }
+}
+
 function optionalDescription(value) {
   if (value == null || value === '') return null;
   return v.string(value, 'description', { max: 500 });
@@ -113,7 +122,7 @@ function privateDto(row, profiles = new Map()) {
 
 async function listTopics() {
   const rows = await prisma.prayerRequestTopic.findMany({
-    where: { isActive: true },
+    where: { isActive: true, deletedAt: null },
     orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
   });
   return rows.map((row) => topicDto(row));
@@ -122,6 +131,7 @@ async function listTopics() {
 async function listTopicsForManagement(auth) {
   assertTopicManager(auth);
   const rows = await prisma.prayerRequestTopic.findMany({
+    where: { deletedAt: null },
     orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
   });
   return rows.map((row) => topicDto(row, true));
@@ -138,10 +148,27 @@ async function createTopic(auth, body) {
 
 async function updateTopic(topicId, auth, body) {
   assertTopicManager(auth);
-  const current = await prisma.prayerRequestTopic.findUnique({ where: { id: topicId }, select: { id: true } });
+  const current = await prisma.prayerRequestTopic.findFirst({
+    where: { id: topicId, deletedAt: null },
+    select: { id: true },
+  });
   if (!current) throw errors.notFound('PRAYER_TOPIC_NOT_FOUND', 'Тема прошения не найдена');
   const row = await prisma.prayerRequestTopic.update({ where: { id: topicId }, data: normalizeTopicUpdate(body) });
   return topicDto(row, true);
+}
+
+async function deleteTopic(topicId, auth) {
+  assertTopicManager(auth);
+  const current = await prisma.prayerRequestTopic.findFirst({
+    where: { id: topicId, deletedAt: null },
+    select: { id: true },
+  });
+  if (!current) throw errors.notFound('PRAYER_TOPIC_NOT_FOUND', 'Тема прошения не найдена');
+  await prisma.prayerRequestTopic.update({
+    where: { id: topicId },
+    data: { isActive: false, deletedAt: new Date() },
+  });
+  return { id: String(topicId), removedFromPool: true };
 }
 
 async function create(groupId, auth, body) {
@@ -149,7 +176,9 @@ async function create(groupId, auth, body) {
   await requireGroupVisible(prisma, groupId, auth);
   let topic = null;
   if (input.topicId) {
-    topic = await prisma.prayerRequestTopic.findFirst({ where: { id: input.topicId, isActive: true } });
+    topic = await prisma.prayerRequestTopic.findFirst({
+      where: { id: input.topicId, isActive: true, deletedAt: null },
+    });
     if (!topic) throw errors.unprocessable('PRAYER_TOPIC_INVALID', 'Выбранная тема прошения недоступна');
   }
   return prisma.$transaction(async (tx) => {
@@ -199,6 +228,21 @@ async function listModeration(groupId, auth, query) {
   const paging = page(query);
   const rows = await prisma.prayerRequest.findMany({
     where: { groupId, status: 'PENDING' },
+    include: { topic: true, group: { select: { id: true, name: true } } },
+    orderBy: { id: 'asc' },
+    take: paging.take,
+    ...(paging.cursor ? { cursor: { id: paging.cursor.id }, skip: 1 } : {}),
+  });
+  const profiles = await loadProfileMap(rows.map((row) => row.requestedByUserId));
+  const paged = result(rows, paging.limit);
+  return { ...paged, items: paged.items.map((row) => privateDto(row, profiles)) };
+}
+
+async function listGlobalModeration(auth, query) {
+  assertGlobalPrayerModerator(auth);
+  const paging = page(query);
+  const rows = await prisma.prayerRequest.findMany({
+    where: { status: 'PENDING' },
     include: { topic: true, group: { select: { id: true, name: true } } },
     orderBy: { id: 'asc' },
     take: paging.take,
@@ -264,14 +308,17 @@ module.exports = {
   listTopicsForManagement,
   createTopic,
   updateTopic,
+  deleteTopic,
   create,
   listOpen,
   listMine,
   listModeration,
+  listGlobalModeration,
   review,
   close,
   normalizeCreate,
   normalizeTopicCreate,
   normalizeTopicUpdate,
   assertTopicManager,
+  assertGlobalPrayerModerator,
 };

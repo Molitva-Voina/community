@@ -71,6 +71,25 @@ test('community owners can delegate settings while profile and images remain own
   assert.match(memberModel, /canManageSettings\s+Boolean\s+@default\(false\)/);
 });
 
+test('approved prayer topics support safe pool removal and miracles have a moderated publication contract', () => {
+  const prayerModel = read('src/api/models/prayer-request.prisma');
+  const miracleModel = read('src/api/models/miracle.prisma');
+  const migration = read('src/api/models/migrations/20261001160000_miracles_and_prayer_topic_deletion/migration.sql');
+  const groupsRoute = read('src/api/routes/groups.js');
+  const miracleRoute = read('src/api/routes/miracles.js');
+  const miracleService = read('src/services/miracles-service.js');
+
+  assert.match(prayerModel, /deletedAt\s+DateTime\?/);
+  assert.match(groupsRoute, /deleteTopic/);
+  assert.match(groupsRoute, /admin\/prayer-requests\/moderation/);
+  assert.match(miracleModel, /model Miracle/);
+  assert.match(migration, /CREATE TABLE "community"\."miracles"/);
+  assert.match(miracleRoute, /admin\/miracles\/:miracleId\/\$\{suffix\}/);
+  assert.match(miracleService, /author\?\.reviewStatus === 'APPROVED'/);
+  assert.match(miracleService, /status: trusted \? 'PUBLISHED' : 'PENDING'/);
+  assert.match(miracleService, /action: approved \? 'APPROVE_MIRACLE' : 'REJECT_MIRACLE'/);
+});
+
 test('post likes are unique per user and exposed through an authenticated endpoint', () => {
   const postsRoute = read('src/api/routes/posts.js');
   const postsService = read('src/services/posts-service.js');

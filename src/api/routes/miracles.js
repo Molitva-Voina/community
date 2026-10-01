@@ -1,0 +1,56 @@
+const express = require('express');
+const miracles = require('../../services/miracles-service');
+const { authenticate } = require('../../middleware/auth');
+const asyncHandler = require('../../utils/async-handler');
+const { success } = require('../../utils/json');
+const v = require('../../utils/validation');
+
+const router = express.Router();
+const ok = (res, req, data, meta) => res.json(success(req, data, meta));
+
+router.get(
+  '/miracles',
+  asyncHandler(async (req, res) => {
+    const data = await miracles.listPublic(req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+router.get(
+  '/miracles/my',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await miracles.listMine(req.auth, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+router.post(
+  '/miracles',
+  authenticate,
+  asyncHandler(async (req, res) => res.status(201).json(success(req, await miracles.create(req.auth, req.body)))),
+);
+router.get(
+  '/admin/miracles/moderation',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await miracles.listModeration(req.auth, req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+for (const [suffix, approved] of [
+  ['approve', true],
+  ['reject', false],
+]) {
+  router.post(
+    `/admin/miracles/:miracleId/${suffix}`,
+    authenticate,
+    asyncHandler(async (req, res) =>
+      ok(
+        res,
+        req,
+        await miracles.review(v.id(req.params.miracleId, 'miracleId'), req.auth, approved, req.body?.reason),
+      ),
+    ),
+  );
+}
+
+module.exports = router;

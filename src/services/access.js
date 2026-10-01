@@ -83,7 +83,10 @@ async function requireGroupSettingsManager(db, groupId, auth) {
 
 async function requirePrayerRequestModerator(db, groupId, auth) {
   const context = await groupContext(db, groupId, auth.actorUserId);
-  const elevated = hasPermission(auth, 'community.content.moderate');
+  const elevated =
+    hasPermission(auth, 'community.content.moderate') ||
+    hasPermission(auth, 'prayer.moderation.manage') ||
+    hasPermission(auth, 'prayer.requests.manage');
   if (!context.group || context.group.status !== 'ACTIVE' || (!canManageSettings(context.member) && !elevated)) {
     throw errors.notFound();
   }

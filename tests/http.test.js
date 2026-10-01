@@ -32,9 +32,14 @@ test('health and OpenAPI endpoints expose stable contracts', async (t) => {
   assert.ok(document.components.schemas.PublicGroup);
   assert.ok(document.components.schemas.PrayerRequestTopic);
   assert.ok(document.components.schemas.PrayerRequestTopicAdmin);
+  assert.ok(document.components.schemas.MiraclePublic);
+  assert.ok(document.components.schemas.MiraclePrivate);
   assert.deepEqual(document.paths['/v1/groups/{groupId}/prayer-requests'].get.security, [{}, { bearerAuth: [] }]);
   assert.deepEqual(document.paths['/v1/groups/{groupId}/prayer-requests'].post.security, [{ bearerAuth: [] }]);
   assert.deepEqual(document.paths['/v1/admin/prayer-request-topics'].get.security, [{ bearerAuth: [] }]);
+  assert.deepEqual(document.paths['/v1/miracles'].get.security, [{}, { bearerAuth: [] }]);
+  assert.deepEqual(document.paths['/v1/admin/miracles/moderation'].get.security, [{ bearerAuth: [] }]);
+  assert.deepEqual(document.paths['/v1/admin/prayer-requests/moderation'].get.security, [{ bearerAuth: [] }]);
   assert.equal(
     document.paths['/v1/admin/prayer-request-topics'].post.requestBody.content['application/json'].schema.$ref,
     '#/components/schemas/PrayerRequestTopicCreateRequest',

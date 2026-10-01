@@ -124,6 +124,7 @@ enum ReportTargetType {
   COMMENT @map("comment")
   MESSAGE @map("message")
   USER    @map("user")
+  MIRACLE @map("miracle")
 
   @@map("report_target_type")
   @@schema("community")
@@ -155,6 +156,8 @@ enum ModerationAction {
   REJECT_REPORT          @map("reject_report")
   APPROVE_PRAYER_REQUEST @map("approve_prayer_request")
   REJECT_PRAYER_REQUEST  @map("reject_prayer_request")
+  APPROVE_MIRACLE        @map("approve_miracle")
+  REJECT_MIRACLE         @map("reject_miracle")
 
   @@map("moderation_action")
   @@schema("community")
@@ -167,5 +170,14 @@ enum PrayerRequestStatus {
   CLOSED   @map("closed")
 
   @@map("prayer_request_status")
+  @@schema("community")
+}
+
+enum MiracleStatus {
+  PENDING   @map("pending")
+  PUBLISHED @map("published")
+  REJECTED  @map("rejected")
+
+  @@map("miracle_status")
   @@schema("community")
 }
