@@ -7,6 +7,9 @@ const endpointRows = [
   ['get', '/v1/groups/my', 'Мои группы'],
   ['get', '/v1/automatic-prayer-schedules', 'Расписания с автоматическим запуском молитв'],
   ['get', '/v1/prayer-request-topics', 'Готовые темы молитвенных прошений'],
+  ['get', '/v1/admin/prayer-request-topics', 'Управление готовыми темами молитвенных прошений'],
+  ['post', '/v1/admin/prayer-request-topics', 'Добавить готовую тему молитвенного прошения'],
+  ['patch', '/v1/admin/prayer-request-topics/{topicId}', 'Изменить готовую тему молитвенного прошения'],
   ['get', '/v1/prayer-requests/my', 'Мои молитвенные прошения'],
   ['post', '/v1/groups', 'Создать сообщество храма или священнослужителя'],
   ['get', '/v1/groups/{groupId}', 'Карточка группы'],
@@ -173,6 +176,9 @@ const responseItemSchemas = new Map([
   ['get /v1/posts/{postId}/comments', ['PublicComment', true]],
   ['get /v1/groups/{groupId}/members', ['PublicMember', true]],
   ['get /v1/prayer-request-topics', ['PrayerRequestTopic', true]],
+  ['get /v1/admin/prayer-request-topics', ['PrayerRequestTopicAdmin', true]],
+  ['post /v1/admin/prayer-request-topics', ['PrayerRequestTopicAdmin', false]],
+  ['patch /v1/admin/prayer-request-topics/{topicId}', ['PrayerRequestTopicAdmin', false]],
   ['get /v1/prayer-requests/my', ['PrayerRequestPrivate', true]],
   ['get /v1/groups/{groupId}/prayer-requests', ['PrayerRequestPublic', true]],
   ['post /v1/groups/{groupId}/prayer-requests', ['PrayerRequestPrivate', false]],
@@ -194,6 +200,8 @@ const requestItemSchemas = new Map([
   ['patch /v1/posts/{postId}/comments-visibility', 'PostCommentsVisibilityRequest'],
   ['put /v1/posts/{postId}/like', 'PostLikeRequest'],
   ['post /v1/groups/{groupId}/prayer-requests', 'PrayerRequestCreateRequest'],
+  ['post /v1/admin/prayer-request-topics', 'PrayerRequestTopicCreateRequest'],
+  ['patch /v1/admin/prayer-request-topics/{topicId}', 'PrayerRequestTopicUpdateRequest'],
   ['post /v1/groups/{groupId}/prayer-requests/{requestId}/approve', 'PrayerRequestReviewRequest'],
   ['post /v1/groups/{groupId}/prayer-requests/{requestId}/reject', 'PrayerRequestReviewRequest'],
 ]);
@@ -535,6 +543,43 @@ module.exports = {
           code: { type: 'string', maxLength: 64 },
           name: { type: 'string', maxLength: 120 },
           description: { type: ['string', 'null'], maxLength: 500 },
+        },
+      },
+      PrayerRequestTopicAdmin: {
+        allOf: [
+          { $ref: '#/components/schemas/PrayerRequestTopic' },
+          {
+            type: 'object',
+            required: ['sortOrder', 'isActive', 'createdAt', 'updatedAt'],
+            properties: {
+              sortOrder: { type: 'integer', minimum: -100000, maximum: 100000 },
+              isActive: { type: 'boolean' },
+              createdAt: { type: 'string', format: 'date-time' },
+              updatedAt: { type: 'string', format: 'date-time' },
+            },
+          },
+        ],
+      },
+      PrayerRequestTopicCreateRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name'],
+        properties: {
+          code: { type: 'string', minLength: 2, maxLength: 64, pattern: '^[a-z0-9][a-z0-9_-]*$' },
+          name: { type: 'string', minLength: 2, maxLength: 120 },
+          description: { type: ['string', 'null'], maxLength: 500 },
+          sortOrder: { type: 'integer', minimum: -100000, maximum: 100000, default: 0 },
+        },
+      },
+      PrayerRequestTopicUpdateRequest: {
+        type: 'object',
+        additionalProperties: false,
+        minProperties: 1,
+        properties: {
+          name: { type: 'string', minLength: 2, maxLength: 120 },
+          description: { type: ['string', 'null'], maxLength: 500 },
+          sortOrder: { type: 'integer', minimum: -100000, maximum: 100000 },
+          isActive: { type: 'boolean' },
         },
       },
       PrayerRequestCreateRequest: {

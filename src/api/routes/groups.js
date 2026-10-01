@@ -36,6 +36,25 @@ router.get(
   asyncHandler(async (req, res) => ok(res, req, await prayerRequests.listTopics())),
 );
 router.get(
+  '/admin/prayer-request-topics',
+  authenticate,
+  asyncHandler(async (req, res) => ok(res, req, await prayerRequests.listTopicsForManagement(req.auth))),
+);
+router.post(
+  '/admin/prayer-request-topics',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    res.status(201).json(success(req, await prayerRequests.createTopic(req.auth, req.body)));
+  }),
+);
+router.patch(
+  '/admin/prayer-request-topics/:topicId',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await prayerRequests.updateTopic(v.id(req.params.topicId, 'topicId'), req.auth, req.body)),
+  ),
+);
+router.get(
   '/prayer-requests/my',
   authenticate,
   asyncHandler(async (req, res) => {

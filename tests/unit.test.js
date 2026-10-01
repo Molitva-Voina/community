@@ -25,7 +25,12 @@ const {
   requireGroupSettingsManager,
   requirePrayerRequestModerator,
 } = require('../src/services/access');
-const { normalizeCreate } = require('../src/services/prayer-requests-service');
+const {
+  assertTopicManager,
+  normalizeCreate,
+  normalizeTopicCreate,
+  normalizeTopicUpdate,
+} = require('../src/services/prayer-requests-service');
 
 test('canonical direct pair is independent of user order', () => {
   assert.deepEqual(canonicalUserPair(9n, 2n), { userLowId: 2n, userHighId: 9n });
@@ -159,6 +164,31 @@ test('prepared prayer request opens immediately while custom text requires moder
   assert.throws(() => normalizeCreate({}));
 });
 
+test('moderators can extend and maintain the approved prayer request topics', () => {
+  const moderator = {
+    accountStatus: 'ACTIVE',
+    permissions: new Set(['prayer.moderation.manage']),
+  };
+  assert.doesNotThrow(() => assertTopicManager(moderator));
+  assert.throws(
+    () => assertTopicManager({ accountStatus: 'ACTIVE', permissions: new Set() }),
+    (error) => error.code === 'PRAYER_TOPIC_MANAGEMENT_REQUIRED',
+  );
+  assert.deepEqual(
+    normalizeTopicCreate({ code: 'family_support', name: 'О поддержке семьи', description: '  Просьба о помощи  ' }),
+    {
+      code: 'family_support',
+      name: 'О поддержке семьи',
+      description: 'Просьба о помощи',
+      sortOrder: 0,
+    },
+  );
+  assert.match(normalizeTopicCreate({ name: 'Новая тема' }).code, /^moderator-[a-f0-9]{20}$/);
+  assert.deepEqual(normalizeTopicUpdate({ isActive: false, sortOrder: 25 }), { isActive: false, sortOrder: 25 });
+  assert.throws(() => normalizeTopicCreate({ code: 'невалидный код', name: 'Новая тема' }));
+  assert.throws(() => normalizeTopicUpdate({}));
+});
+
 test('only an active owner or explicitly appointed author can publish', async () => {
   assert.equal(canPublish({ role: 'OWNER', status: 'ACTIVE', canPublish: false }), true);
   assert.equal(canPublish({ role: 'MEMBER', status: 'ACTIVE', canPublish: true }), true);
@@ -267,6 +297,15 @@ test('public DTO mappers expose exact allowlisted keys recursively', () => {
     JSON.stringify(mapped, (_key, value) => (typeof value === 'bigint' ? String(value) : value)).includes('secret'),
     false,
   );
+});
+
+test('private prayer request fallback profile is exported and JSON-safe', () => {
+  assert.deepEqual(policy.neutralProfile(42n), {
+    id: '42',
+    displayName: 'Пользователь',
+    avatarUrl: null,
+  });
+  assert.doesNotThrow(() => JSON.stringify(toJsonSafe(policy.neutralProfile(42n))));
 });
 
 test('rate limit classifies only anonymous public reads and search separately', () => {

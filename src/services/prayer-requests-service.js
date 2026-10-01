@@ -1,9 +1,12 @@
+const { randomUUID } = require('node:crypto');
 const prisma = require('../config/prisma');
 const v = require('../utils/validation');
 const { errors } = require('../errors/app-error');
 const { page, result } = require('../utils/pagination');
 const { requireGroupVisible, requirePrayerRequestModerator } = require('./access');
 const { loadProfileMap, neutralProfile } = require('./public-content-policy');
+
+const topicManagementPermissions = ['prayer.moderation.manage', 'prayer.requests.manage', 'community.content.moderate'];
 
 function exact(body, allowed) {
   for (const key of Object.keys(body)) if (!allowed.has(key)) v.fail(key, 'Неизвестное поле');
@@ -23,13 +26,68 @@ function normalizeCreate(body) {
   return { topicId, customText, status: topicId ? 'OPEN' : 'PENDING' };
 }
 
-function topicDto(topic) {
-  return {
+function topicDto(topic, administrative = false) {
+  const dto = {
     id: String(topic.id),
     code: topic.code,
     name: topic.name,
     description: topic.description ?? null,
   };
+  if (administrative) {
+    dto.sortOrder = topic.sortOrder;
+    dto.isActive = topic.isActive;
+    dto.createdAt = topic.createdAt;
+    dto.updatedAt = topic.updatedAt;
+  }
+  return dto;
+}
+
+function assertTopicManager(auth) {
+  if (
+    auth?.accountStatus !== 'ACTIVE' ||
+    !topicManagementPermissions.some((permission) => auth.permissions?.has('*') || auth.permissions?.has(permission))
+  ) {
+    throw errors.forbidden('PRAYER_TOPIC_MANAGEMENT_REQUIRED', 'Недостаточно прав для управления готовыми прошениями');
+  }
+}
+
+function optionalDescription(value) {
+  if (value == null || value === '') return null;
+  return v.string(value, 'description', { max: 500 });
+}
+
+function topicCode(value) {
+  if (value == null || value === '') return `moderator-${randomUUID().replaceAll('-', '').slice(0, 20)}`;
+  const code = v.string(value, 'code', { min: 2, max: 64 }).toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(code)) {
+    v.fail('code', 'Используйте латинские буквы, цифры, дефис или подчёркивание');
+  }
+  return code;
+}
+
+function normalizeTopicCreate(body) {
+  v.object(body);
+  exact(body, new Set(['code', 'name', 'description', 'sortOrder']));
+  return {
+    code: topicCode(body.code),
+    name: v.string(body.name, 'name', { min: 2, max: 120 }),
+    description: optionalDescription(body.description),
+    sortOrder: v.integer(body.sortOrder ?? 0, 'sortOrder', { min: -100000, max: 100000 }),
+  };
+}
+
+function normalizeTopicUpdate(body) {
+  v.object(body);
+  exact(body, new Set(['name', 'description', 'sortOrder', 'isActive']));
+  const data = {};
+  if (body.name !== undefined) data.name = v.string(body.name, 'name', { min: 2, max: 120 });
+  if (body.description !== undefined) data.description = optionalDescription(body.description);
+  if (body.sortOrder !== undefined) {
+    data.sortOrder = v.integer(body.sortOrder, 'sortOrder', { min: -100000, max: 100000 });
+  }
+  if (body.isActive !== undefined) data.isActive = v.boolean(body.isActive, 'isActive');
+  if (!Object.keys(data).length) v.fail('body', 'Укажите хотя бы одно изменяемое поле');
+  return data;
 }
 
 function publicDto(row) {
@@ -58,7 +116,32 @@ async function listTopics() {
     where: { isActive: true },
     orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
   });
-  return rows.map(topicDto);
+  return rows.map((row) => topicDto(row));
+}
+
+async function listTopicsForManagement(auth) {
+  assertTopicManager(auth);
+  const rows = await prisma.prayerRequestTopic.findMany({
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+  });
+  return rows.map((row) => topicDto(row, true));
+}
+
+async function createTopic(auth, body) {
+  assertTopicManager(auth);
+  const input = normalizeTopicCreate(body);
+  const existing = await prisma.prayerRequestTopic.findUnique({ where: { code: input.code }, select: { id: true } });
+  if (existing) throw errors.conflict('PRAYER_TOPIC_CODE_EXISTS', 'Тема прошения с таким кодом уже существует');
+  const row = await prisma.prayerRequestTopic.create({ data: input });
+  return topicDto(row, true);
+}
+
+async function updateTopic(topicId, auth, body) {
+  assertTopicManager(auth);
+  const current = await prisma.prayerRequestTopic.findUnique({ where: { id: topicId }, select: { id: true } });
+  if (!current) throw errors.notFound('PRAYER_TOPIC_NOT_FOUND', 'Тема прошения не найдена');
+  const row = await prisma.prayerRequestTopic.update({ where: { id: topicId }, data: normalizeTopicUpdate(body) });
+  return topicDto(row, true);
 }
 
 async function create(groupId, auth, body) {
@@ -69,17 +152,19 @@ async function create(groupId, auth, body) {
     topic = await prisma.prayerRequestTopic.findFirst({ where: { id: input.topicId, isActive: true } });
     if (!topic) throw errors.unprocessable('PRAYER_TOPIC_INVALID', 'Выбранная тема прошения недоступна');
   }
-  const row = await prisma.prayerRequest.create({
-    data: {
-      groupId,
-      requestedByUserId: auth.actorUserId,
-      topicId: input.topicId,
-      customText: input.customText,
-      status: input.status,
-    },
-    include: { topic: true, group: { select: { id: true, name: true } } },
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.prayerRequest.create({
+      data: {
+        groupId,
+        requestedByUserId: auth.actorUserId,
+        topicId: input.topicId,
+        customText: input.customText,
+        status: input.status,
+      },
+      include: { topic: true, group: { select: { id: true, name: true } } },
+    });
+    return privateDto(row, new Map([[String(auth.actorUserId), neutralProfile(auth.actorUserId)]]));
   });
-  return privateDto(row, new Map([[String(auth.actorUserId), neutralProfile(auth.actorUserId)]]));
 }
 
 async function listOpen(groupId, auth, query) {
@@ -174,4 +259,19 @@ async function close(groupId, requestId, auth) {
   return privateDto(updated);
 }
 
-module.exports = { listTopics, create, listOpen, listMine, listModeration, review, close, normalizeCreate };
+module.exports = {
+  listTopics,
+  listTopicsForManagement,
+  createTopic,
+  updateTopic,
+  create,
+  listOpen,
+  listMine,
+  listModeration,
+  review,
+  close,
+  normalizeCreate,
+  normalizeTopicCreate,
+  normalizeTopicUpdate,
+  assertTopicManager,
+};

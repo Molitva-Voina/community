@@ -17,7 +17,14 @@ test('group -> member -> post -> comment transaction flow', { skip: !enabled }, 
   const member = 900000000002n;
   const ownerAuth = { actorUserId: owner, roles: new Set(), permissions: new Set(), accountStatus: 'ACTIVE' };
   const memberAuth = { actorUserId: member, roles: new Set(), permissions: new Set(), accountStatus: 'ACTIVE' };
+  const moderatorAuth = {
+    actorUserId: owner,
+    roles: new Set(['moderator']),
+    permissions: new Set(['prayer.moderation.manage']),
+    accountStatus: 'ACTIVE',
+  };
   const group = await groups.createGroup(owner, { name: `integration-${Date.now()}`, groupType: 'PUBLIC' });
+  let managedTopic;
   try {
     await groups.joinGroup(group.id, member);
     const post = await posts.createPost(group.id, ownerAuth, { title: 'Integration', body: 'Body' });
@@ -26,6 +33,21 @@ test('group -> member -> post -> comment transaction flow', { skip: !enabled }, 
     assert.equal(await prisma.groupMember.count({ where: { groupId: group.id, status: 'ACTIVE' } }), 2);
     const myGroups = await groups.listMyGroups(member, { limit: '20' });
     assert.equal(myGroups.items.find((item) => item.id === group.id)?.memberCount, 2);
+
+    managedTopic = await prayerRequests.createTopic(moderatorAuth, {
+      code: `integration-${Date.now()}`,
+      name: 'Интеграционная готовая тема',
+      description: 'Публикуется без ручного подтверждения',
+      sortOrder: 9999,
+    });
+    const readyRequest = await prayerRequests.create(group.id, memberAuth, { topicId: managedTopic.id });
+    assert.equal(readyRequest.status, 'OPEN');
+    assert.equal(readyRequest.topic.name, 'Интеграционная готовая тема');
+    await prayerRequests.updateTopic(BigInt(managedTopic.id), moderatorAuth, { isActive: false });
+    assert.ok(
+      (await prayerRequests.listTopicsForManagement(moderatorAuth)).some((item) => item.id === managedTopic.id),
+    );
+    assert.ok(!(await prayerRequests.listTopics()).some((item) => item.id === managedTopic.id));
 
     const pending = await prayerRequests.create(group.id, memberAuth, {
       customText: 'Интеграционное прошение, требующее решения модератора',
@@ -49,6 +71,7 @@ test('group -> member -> post -> comment transaction flow', { skip: !enabled }, 
     assert.equal(rejected.status, 'REJECTED');
   } finally {
     await prisma.group.delete({ where: { id: group.id } });
+    if (managedTopic) await prisma.prayerRequestTopic.deleteMany({ where: { id: BigInt(managedTopic.id) } });
     await prisma.$disconnect();
   }
 });

@@ -205,5 +205,6 @@ module.exports = {
   mapPost,
   mapComment,
   mapMember,
+  neutralProfile,
   loadProfileMap,
 };
