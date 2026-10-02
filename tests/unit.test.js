@@ -35,6 +35,7 @@ const {
 const {
   assertModerator: assertMiracleModerator,
   isTrustedAuthor,
+  mayDelete: mayDeleteMiracle,
   normalizeCreate: normalizeMiracleCreate,
 } = require('../src/services/miracles-service');
 
@@ -49,6 +50,20 @@ test('support transition matrix follows the specification', () => {
   assert.equal(canTransitionSupport('OPEN', 'CLOSED'), false);
   assert.equal(canTransitionSupport('CLOSED', 'OPEN'), true);
   assert.equal(canTransitionSupport('RESOLVED', 'WAITING_USER'), false);
+});
+
+test('miracles can be deleted only by their author or an active content moderator', () => {
+  const miracle = { authorUserId: 7n };
+  const active = (actorUserId, permissions = []) => ({
+    actorUserId,
+    accountStatus: 'ACTIVE',
+    permissions: new Set(permissions),
+  });
+  assert.equal(mayDeleteMiracle(active(7n), miracle), true);
+  assert.equal(mayDeleteMiracle(active(8n, ['community.content.moderate']), miracle), true);
+  assert.equal(mayDeleteMiracle(active(9n, ['*']), miracle), true);
+  assert.equal(mayDeleteMiracle(active(8n), miracle), false);
+  assert.equal(mayDeleteMiracle({ ...active(7n), accountStatus: 'BLOCKED' }, miracle), false);
 });
 
 test('permission matrix requires active status and never trusts a role name', () => {

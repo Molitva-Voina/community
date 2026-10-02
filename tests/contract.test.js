@@ -91,9 +91,11 @@ test('approved prayer topics support safe pool removal and miracles have a moder
   assert.match(miracleModel, /model Miracle/);
   assert.match(migration, /CREATE TABLE "community"\."miracles"/);
   assert.match(miracleRoute, /admin\/miracles\/:miracleId\/\$\{suffix\}/);
+  assert.match(miracleRoute, /delete\([\s\S]*\/miracles\/:miracleId[\s\S]*miracles\.remove/);
   assert.match(miracleService, /author\?\.reviewStatus === 'APPROVED'/);
   assert.match(miracleService, /status: trusted \? 'PUBLISHED' : 'PENDING'/);
   assert.match(miracleService, /action: approved \? 'APPROVE_MIRACLE' : 'REJECT_MIRACLE'/);
+  assert.match(miracleService, /action: 'DELETE'/);
 });
 
 test('post likes are unique per user and exposed through an authenticated endpoint', () => {

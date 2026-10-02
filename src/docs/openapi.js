@@ -16,6 +16,7 @@ const endpointRows = [
   ['get', '/v1/miracles', 'Опубликованные свидетельства о чудесах'],
   ['get', '/v1/miracles/my', 'Мои свидетельства о чудесах'],
   ['post', '/v1/miracles', 'Опубликовать свидетельство о чуде'],
+  ['delete', '/v1/miracles/{miracleId}', 'Удалить своё свидетельство о чуде'],
   ['get', '/v1/admin/miracles/moderation', 'Очередь модерации свидетельств о чудесах'],
   ['post', '/v1/admin/miracles/{miracleId}/approve', 'Подтвердить свидетельство о чуде'],
   ['post', '/v1/admin/miracles/{miracleId}/reject', 'Отклонить свидетельство о чуде'],

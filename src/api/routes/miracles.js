@@ -28,6 +28,13 @@ router.post(
   authenticate,
   asyncHandler(async (req, res) => res.status(201).json(success(req, await miracles.create(req.auth, req.body)))),
 );
+router.delete(
+  '/miracles/:miracleId',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await miracles.remove(v.id(req.params.miracleId, 'miracleId'), req.auth, req.body?.reason)),
+  ),
+);
 router.get(
   '/admin/miracles/moderation',
   authenticate,

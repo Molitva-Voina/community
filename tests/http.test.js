@@ -38,6 +38,7 @@ test('health and OpenAPI endpoints expose stable contracts', async (t) => {
   assert.deepEqual(document.paths['/v1/groups/{groupId}/prayer-requests'].post.security, [{ bearerAuth: [] }]);
   assert.deepEqual(document.paths['/v1/admin/prayer-request-topics'].get.security, [{ bearerAuth: [] }]);
   assert.deepEqual(document.paths['/v1/miracles'].get.security, [{}, { bearerAuth: [] }]);
+  assert.deepEqual(document.paths['/v1/miracles/{miracleId}'].delete.security, [{ bearerAuth: [] }]);
   assert.deepEqual(document.paths['/v1/admin/miracles/moderation'].get.security, [{ bearerAuth: [] }]);
   assert.deepEqual(document.paths['/v1/admin/prayer-requests/moderation'].get.security, [{ bearerAuth: [] }]);
   assert.equal(

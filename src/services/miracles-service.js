@@ -33,6 +33,15 @@ function assertModerator(auth) {
   }
 }
 
+function mayDelete(auth, miracle) {
+  return Boolean(
+    auth?.accountStatus === 'ACTIVE' &&
+      (auth.actorUserId === miracle.authorUserId ||
+        auth.permissions?.has('*') ||
+        auth.permissions?.has('community.content.moderate')),
+  );
+}
+
 function publicDto(row, profiles = new Map()) {
   return {
     id: String(row.id),
@@ -158,13 +167,41 @@ async function review(miracleId, auth, approved, rawReason) {
   return privateDto(row, profiles);
 }
 
+async function remove(miracleId, auth, rawReason) {
+  const reason =
+    rawReason == null || rawReason === ''
+      ? 'Удалено автором или модератором'
+      : v.string(rawReason, 'reason', { min: 1, max: 1000 });
+  await prisma.$transaction(async (tx) => {
+    const current = await tx.miracle.findUnique({ where: { id: miracleId } });
+    if (!current) throw errors.notFound('MIRACLE_NOT_FOUND', 'Свидетельство о чуде не найдено');
+    if (!mayDelete(auth, current)) {
+      throw errors.forbidden('MIRACLE_DELETE_FORBIDDEN', 'Удалить свидетельство может его автор или модератор');
+    }
+    await tx.moderationEvent.create({
+      data: {
+        targetType: 'MIRACLE',
+        targetId: miracleId,
+        actorUserId: auth.actorUserId,
+        action: 'DELETE',
+        reason,
+        metadata: { previousStatus: current.status },
+      },
+    });
+    await tx.miracle.delete({ where: { id: miracleId } });
+  });
+  return { id: String(miracleId), status: 'DELETED' };
+}
+
 module.exports = {
   listPublic,
   listMine,
   create,
   listModeration,
   review,
+  remove,
   normalizeCreate,
   assertModerator,
+  mayDelete,
   isTrustedAuthor,
 };
