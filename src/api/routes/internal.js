@@ -19,7 +19,7 @@ router.post(
     const eventId = v.string(req.body.eventId, 'eventId', { min: 36, max: 36 });
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId))
       v.fail('eventId', 'Ожидается UUID');
-    const type = v.enumValue(req.body.type, 'type', ['user.blocked', 'user.deleted', 'user.restored']);
+    const type = v.enumValue(req.body.type, 'type', ['user.blocked', 'user.deleted', 'user.restored', 'church.ready']);
     const userId = v.id(req.body.userId, 'userId');
     const version = v.id(req.body.version, 'version');
     const occurredAt = v.date(req.body.occurredAt, 'occurredAt');

@@ -2,7 +2,7 @@ const endpointRows = [
   ['get', '/health', 'Проверка процесса'],
   ['get', '/ready', 'Проверка готовности'],
   ['get', '/metrics', 'Prometheus-метрики'],
-  ['post', '/internal/v1/events/identity', 'Применить событие блокировки, удаления или восстановления пользователя'],
+  ['post', '/internal/v1/events/identity', 'Применить событие состояния пользователя или готовности храма'],
   ['get', '/v1/groups', 'Каталог публичных групп'],
   ['get', '/v1/groups/my', 'Мои группы'],
   ['get', '/v1/automatic-prayer-schedules', 'Расписания с автоматическим запуском молитв'],
@@ -410,7 +410,7 @@ module.exports = {
         required: ['eventId', 'type', 'userId', 'version', 'occurredAt'],
         properties: {
           eventId: { type: 'string', format: 'uuid' },
-          type: { type: 'string', enum: ['user.blocked', 'user.deleted', 'user.restored'] },
+          type: { type: 'string', enum: ['user.blocked', 'user.deleted', 'user.restored', 'church.ready'] },
           userId: { type: 'string', pattern: '^[1-9][0-9]*$' },
           version: { type: 'string', pattern: '^[1-9][0-9]*$' },
           occurredAt: { type: 'string', format: 'date-time' },

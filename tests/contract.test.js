@@ -20,6 +20,9 @@ test('community creation is restricted to clergy or church accounts', () => {
   assert.match(groupsService, /owner\.reviewStatus === 'APPROVED'/);
   assert.match(groupsService, /community\.groups\.create/);
   assert.match(groupsService, /COMMUNITY_CREATOR_REQUIRED/);
+  assert.match(groupsService, /primary[\s\S]*createGroup\(auth\.actorUserId, body\)/);
+  assert.match(groupsService, /ensureChurchCommunity/);
+  assert.match(groupsService, /churchAccountUserId: ownerUserId/);
   assert.match(adminRoute, /community\.groups\.create/);
   assert.match(adminRoute, /community\.groups\.moderate/);
   assert.match(adminRoute, /community\.members\.moderate/);

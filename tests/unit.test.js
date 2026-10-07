@@ -15,7 +15,7 @@ const { bearerToken } = require('../src/middleware/identity-callback-auth');
 const { assertSafePayload, envelope } = require('../src/integrations/event-publisher');
 const { parseEnvelope } = require('../src/integrations/identity-event-consumer');
 const { detectMime, uploadInput } = require('../src/services/attachments-service');
-const { communityCreationMode } = require('../src/services/groups-service');
+const { churchCommunityDefaults, communityCreationMode } = require('../src/services/groups-service');
 const {
   canManageSettings,
   canPublish,
@@ -100,6 +100,27 @@ test('only approved religious accounts or an explicit permission can create comm
       reviewStatus: 'APPROVED',
     }),
     'PRIVILEGED',
+  );
+});
+
+test('automatic church community uses church profile details and timezone', () => {
+  assert.deepEqual(
+    churchCommunityDefaults({
+      id: '42',
+      profile: {
+        displayName: 'Аккаунт прихода',
+        churchName: 'Храм святителя Николая',
+        churchAddress: 'Москва, Никольская улица, 1',
+      },
+      preferences: { timezone: 'Europe/Moscow' },
+    }),
+    {
+      ownerUserId: '42',
+      name: 'Храм святителя Николая',
+      description: 'Адрес храма: Москва, Никольская улица, 1',
+      allowComments: true,
+      timezone: 'Europe/Moscow',
+    },
   );
 });
 

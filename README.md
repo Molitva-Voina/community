@@ -135,7 +135,8 @@ Producer после v6 rename находится в
 
 ## Семантика событий
 
-Поддерживаются `user.blocked`, `user.deleted` и `user.restored`. События дедуплицируются по `(source,eventId)`.
+Поддерживаются `user.blocked`, `user.deleted`, `user.restored` и `church.ready`. Последнее идемпотентно создаёт
+основное сообщество активного подтверждённого аккаунта храма. События дедуплицируются по `(source,eventId)`.
 Повторный `eventId` с другим effective payload возвращает `409 EVENT_ID_CONFLICT`. Состояние пользователя применяется
 только при получении более новой `version`.
 

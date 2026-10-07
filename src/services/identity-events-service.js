@@ -2,11 +2,13 @@ const { createHash } = require('node:crypto');
 const prisma = require('../config/prisma');
 const { errors } = require('../errors/app-error');
 const eventPublisher = require('../integrations/event-publisher');
+const groups = require('./groups-service');
 
 const EVENT_STATUS = Object.freeze({
   'user.blocked': 'BLOCKED',
   'user.deleted': 'DELETED',
   'user.restored': 'ACTIVE',
+  'church.ready': 'ACTIVE',
 });
 
 function eventHash(event) {
@@ -29,7 +31,7 @@ function duplicateResult(existing, hash) {
   return { ...(existing.result ?? {}), duplicate: true };
 }
 
-async function applyEvent(tx, event) {
+async function applyEvent(tx, event, provisioning = null) {
   const nextStatus = EVENT_STATUS[event.type];
   const current = await tx.identitySubjectState.findUnique({ where: { userId: event.userId } });
   if (current && event.version <= current.lastVersion) {
@@ -38,7 +40,7 @@ async function applyEvent(tx, event) {
 
   let membershipsChanged = 0;
   let groupsSuspended = 0;
-  if (event.type !== 'user.restored') {
+  if (!['user.restored', 'church.ready'].includes(event.type)) {
     const memberStatuses = event.type === 'user.deleted' ? ['ACTIVE', 'INVITED', 'BLOCKED'] : ['ACTIVE', 'INVITED'];
     const memberships = await tx.groupMember.findMany({
       where: { userId: event.userId, status: { in: memberStatuses } },
@@ -109,7 +111,14 @@ async function applyEvent(tx, event) {
   });
   return {
     state: 'PROCESSED',
-    result: { applied: true, stale: false, membershipsChanged, groupsSuspended, identityStatus: nextStatus },
+    result: {
+      applied: true,
+      stale: false,
+      membershipsChanged,
+      groupsSuspended,
+      identityStatus: nextStatus,
+      ...(provisioning ? { churchCommunityId: provisioning.groupId, communityCreated: provisioning.created } : {}),
+    },
   };
 }
 
@@ -119,6 +128,8 @@ async function handleIdentityEvent(event) {
     where: { source_eventId: { source: 'identity', eventId: event.eventId } },
   });
   if (existing) return duplicateResult(existing, hash);
+
+  const provisioning = event.type === 'church.ready' ? await groups.ensureChurchCommunity(event.userId) : null;
 
   try {
     return await prisma.$transaction(async (tx) => {
@@ -134,7 +145,7 @@ async function handleIdentityEvent(event) {
           occurredAt: event.occurredAt,
         },
       });
-      const applied = await applyEvent(tx, event);
+      const applied = await applyEvent(tx, event, provisioning);
       await tx.inboxEvent.update({
         where: { source_eventId: { source: 'identity', eventId: event.eventId } },
         data: { state: applied.state, result: applied.result, processedAt: new Date() },
