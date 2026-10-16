@@ -37,6 +37,7 @@ const {
   isTrustedAuthor,
   mayDelete: mayDeleteMiracle,
   normalizeCreate: normalizeMiracleCreate,
+  normalizeImport: normalizeMiracleImport,
 } = require('../src/services/miracles-service');
 
 test('canonical direct pair is independent of user order', () => {
@@ -252,6 +253,21 @@ test('miracles distinguish trusted religious authors from moderated users', () =
     () => assertMiracleModerator({ accountStatus: 'ACTIVE', permissions: new Set() }),
     (error) => error.code === 'MIRACLE_MODERATION_REQUIRED',
   );
+});
+
+test('miracle JSON import validates a bounded editorial batch', () => {
+  assert.deepEqual(
+    normalizeMiracleImport({
+      sourceFilename: 'miracles.json',
+      items: [{ title: 'Спасение во время боя', body: 'После молитвы бойцы смогли выйти из окружения невредимыми.' }],
+    }),
+    {
+      sourceFilename: 'miracles.json',
+      items: [{ title: 'Спасение во время боя', body: 'После молитвы бойцы смогли выйти из окружения невредимыми.' }],
+    },
+  );
+  assert.throws(() => normalizeMiracleImport({ items: [] }));
+  assert.throws(() => normalizeMiracleImport({ items: [{ title: 'Мало', body: 'Слишком коротко' }] }));
 });
 
 test('only an active owner or explicitly appointed author can publish', async () => {

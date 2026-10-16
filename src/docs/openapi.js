@@ -18,6 +18,7 @@ const endpointRows = [
   ['post', '/v1/miracles', 'Опубликовать свидетельство о чуде'],
   ['delete', '/v1/miracles/{miracleId}', 'Удалить своё свидетельство о чуде'],
   ['get', '/v1/admin/miracles/moderation', 'Очередь модерации свидетельств о чудесах'],
+  ['post', '/v1/admin/miracles/import', 'Импортировать опубликованные свидетельства о чудесах'],
   ['post', '/v1/admin/miracles/{miracleId}/approve', 'Подтвердить свидетельство о чуде'],
   ['post', '/v1/admin/miracles/{miracleId}/reject', 'Отклонить свидетельство о чуде'],
   ['post', '/v1/groups', 'Создать сообщество храма или священнослужителя'],
@@ -222,6 +223,7 @@ const requestItemSchemas = new Map([
   ['post /v1/groups/{groupId}/prayer-requests/{requestId}/approve', 'PrayerRequestReviewRequest'],
   ['post /v1/groups/{groupId}/prayer-requests/{requestId}/reject', 'PrayerRequestReviewRequest'],
   ['post /v1/miracles', 'MiracleCreateRequest'],
+  ['post /v1/admin/miracles/import', 'MiracleImportRequest'],
   ['post /v1/admin/miracles/{miracleId}/approve', 'MiracleReviewRequest'],
   ['post /v1/admin/miracles/{miracleId}/reject', 'MiracleReviewRequest'],
 ]);
@@ -700,6 +702,20 @@ module.exports = {
         type: 'object',
         additionalProperties: false,
         properties: { reason: { type: 'string', minLength: 1, maxLength: 1000 } },
+      },
+      MiracleImportRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['items'],
+        properties: {
+          sourceFilename: { type: 'string', minLength: 1, maxLength: 255 },
+          items: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 200,
+            items: { $ref: '#/components/schemas/MiracleCreateRequest' },
+          },
+        },
       },
       ChurchGroupCreateRequest: {
         type: 'object',

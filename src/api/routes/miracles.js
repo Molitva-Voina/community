@@ -43,6 +43,13 @@ router.get(
     ok(res, req, data.items, { nextCursor: data.nextCursor });
   }),
 );
+router.post(
+  '/admin/miracles/import',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    res.status(201).json(success(req, await miracles.importPublished(req.auth, req.body))),
+  ),
+);
 for (const [suffix, approved] of [
   ['approve', true],
   ['reject', false],

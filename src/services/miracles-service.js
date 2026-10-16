@@ -24,6 +24,27 @@ function normalizeCreate(body) {
   };
 }
 
+function normalizeImport(body) {
+  v.object(body);
+  exact(body, new Set(['sourceFilename', 'items']));
+  const sourceFilename =
+    body.sourceFilename == null ? null : v.string(body.sourceFilename, 'sourceFilename', { min: 1, max: 255 });
+  if (!Array.isArray(body.items) || !body.items.length || body.items.length > 200) {
+    v.fail('items', 'Ожидается от 1 до 200 чудотворений');
+  }
+  const items = body.items.map((raw, index) => {
+    v.object(raw, `items[${index}]`);
+    exact(raw, new Set(['title', 'body']));
+    return {
+      title: v.string(raw.title, `items[${index}].title`, { min: 5, max: 180 }),
+      body: v.string(raw.body, `items[${index}].body`, { min: 30, max: 10000 }),
+    };
+  });
+  const totalSize = items.reduce((sum, item) => sum + item.title.length + item.body.length, 0);
+  if (totalSize > 900_000) throw errors.payloadTooLarge();
+  return { sourceFilename, items };
+}
+
 function assertModerator(auth) {
   if (
     auth?.accountStatus !== 'ACTIVE' ||
@@ -167,6 +188,53 @@ async function review(miracleId, auth, approved, rawReason) {
   return privateDto(row, profiles);
 }
 
+async function importPublished(auth, body) {
+  assertModerator(auth);
+  const input = normalizeImport(body);
+  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    let imported = 0;
+    let skipped = 0;
+    for (const item of input.items) {
+      const existing = await tx.miracle.findFirst({
+        where: { title: { equals: item.title, mode: 'insensitive' } },
+        select: { id: true },
+      });
+      if (existing) {
+        skipped += 1;
+        continue;
+      }
+      const created = await tx.miracle.create({
+        data: {
+          authorUserId: auth.actorUserId,
+          ...item,
+          status: 'PUBLISHED',
+          trustedAuthor: false,
+          authorAccountKind: null,
+          publishedAt: now,
+          moderatedByUserId: auth.actorUserId,
+          moderatedAt: now,
+          moderationReason: input.sourceFilename
+            ? `Импортировано из ${input.sourceFilename}`
+            : 'Импортировано администратором',
+        },
+      });
+      await tx.moderationEvent.create({
+        data: {
+          targetType: 'MIRACLE',
+          targetId: created.id,
+          actorUserId: auth.actorUserId,
+          action: 'APPROVE_MIRACLE',
+          reason: 'Пакетный импорт администратором',
+          metadata: { source: 'import', sourceFilename: input.sourceFilename },
+        },
+      });
+      imported += 1;
+    }
+    return { imported, skipped };
+  });
+}
+
 async function remove(miracleId, auth, rawReason) {
   const reason =
     rawReason == null || rawReason === ''
@@ -199,8 +267,10 @@ module.exports = {
   create,
   listModeration,
   review,
+  importPublished,
   remove,
   normalizeCreate,
+  normalizeImport,
   assertModerator,
   mayDelete,
   isTrustedAuthor,
