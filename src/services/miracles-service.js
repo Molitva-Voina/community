@@ -118,16 +118,14 @@ async function listMine(auth, query) {
 async function create(auth, body) {
   const input = normalizeCreate(body);
   const author = await identityClient.verifyUserAvailability(auth.actorUserId);
-  const trusted = isTrustedAuthor(author);
-  const now = new Date();
   const row = await prisma.miracle.create({
     data: {
       authorUserId: auth.actorUserId,
       ...input,
-      status: trusted ? 'PUBLISHED' : 'PENDING',
-      trustedAuthor: trusted,
+      status: 'PENDING',
+      trustedAuthor: false,
       authorAccountKind: author.accountKind,
-      publishedAt: trusted ? now : null,
+      publishedAt: null,
     },
   });
   const profile = {

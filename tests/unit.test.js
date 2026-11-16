@@ -80,7 +80,7 @@ test('permission matrix requires active status and never trusts a role name', ()
   assert.equal(hasPermission(auth(['user'], []), 'community.groups.read'), false);
 });
 
-test('only approved religious accounts or an explicit permission can create communities', () => {
+test('all active legacy account kinds or an explicit permission can create communities', () => {
   const auth = (permissions = []) => ({
     accountStatus: 'ACTIVE',
     permissions: new Set(permissions),
@@ -89,18 +89,18 @@ test('only approved religious accounts or an explicit permission can create comm
     communityCreationMode(auth(), { accountKind: 'CHURCH', reviewStatus: 'APPROVED' }),
     'CHURCH_SELF_SERVICE',
   );
+  assert.equal(communityCreationMode(auth(), { accountKind: 'CLERGY', reviewStatus: 'APPROVED' }), 'USER_SELF_SERVICE');
+  assert.equal(communityCreationMode(auth(), { accountKind: 'CLERGY', reviewStatus: 'PENDING' }), 'USER_SELF_SERVICE');
   assert.equal(
-    communityCreationMode(auth(), { accountKind: 'CLERGY', reviewStatus: 'APPROVED' }),
-    'CLERGY_SELF_SERVICE',
+    communityCreationMode(auth(), { accountKind: 'LAYPERSON', reviewStatus: 'APPROVED' }),
+    'USER_SELF_SERVICE',
   );
-  assert.equal(communityCreationMode(auth(), { accountKind: 'CLERGY', reviewStatus: 'PENDING' }), null);
-  assert.equal(communityCreationMode(auth(), { accountKind: 'LAYPERSON', reviewStatus: 'APPROVED' }), null);
   assert.equal(
     communityCreationMode(auth(['community.groups.create']), {
       accountKind: 'LAYPERSON',
       reviewStatus: 'APPROVED',
     }),
-    'PRIVILEGED',
+    'USER_SELF_SERVICE',
   );
 });
 

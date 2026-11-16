@@ -24,6 +24,7 @@ process.env.COMMUNITY_S3_PUBLIC_ENDPOINT = 'https://community-files.invalid';
 process.env.COMMUNITY_S3_BUCKET = 'community-private';
 process.env.COMMUNITY_S3_ACCESS_KEY = 'community-access';
 process.env.COMMUNITY_S3_SECRET_KEY = 'community-secret';
+process.env.COMMUNITY_INVITATION_ENCRYPTION_KEY = 'community-invitation-encryption-test-key';
 process.env.CLAMAV_HOST = 'community-clamav';
 process.env.RABBITMQ_URL = 'amqps://community@rabbitmq/%2Fmolitva';
 process.env.RABBITMQ_PASSWORD_FILE = '/run/secrets/rabbitmq_password';

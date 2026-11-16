@@ -23,7 +23,11 @@ test('group -> member -> post -> comment transaction flow', { skip: !enabled }, 
     permissions: new Set(['prayer.moderation.manage']),
     accountStatus: 'ACTIVE',
   };
-  const group = await groups.createGroup(owner, { name: `integration-${Date.now()}`, groupType: 'PUBLIC' });
+  const group = await groups.createGroup(owner, {
+    name: `integration-${Date.now()}`,
+    description: 'Интеграционная публичная группа',
+    groupType: 'PUBLIC',
+  });
   let managedTopic;
   try {
     await groups.joinGroup(group.id, member);
@@ -102,8 +106,16 @@ test('guest SQL visibility, DTO allowlist and ordered Identity inbox flow', { sk
   const { resetIdentityServiceJwksCache } = require('../src/integrations/service-auth');
   const owner = 900000000101n;
   const auth = { actorUserId: owner, roles: new Set(), permissions: new Set(), accountStatus: 'ACTIVE' };
-  const publicGroup = await groups.createGroup(owner, { name: `public-v2-${Date.now()}`, groupType: 'PUBLIC' });
-  const privateGroup = await groups.createGroup(owner, { name: `private-v2-${Date.now()}`, groupType: 'PRIVATE' });
+  const publicGroup = await groups.createGroup(owner, {
+    name: `public-v2-${Date.now()}`,
+    description: 'Публичная группа интеграционного теста',
+    groupType: 'PUBLIC',
+  });
+  const privateGroup = await groups.createGroup(owner, {
+    name: `private-v2-${Date.now()}`,
+    description: 'Закрытая группа интеграционного теста',
+    groupType: 'INVITE_ONLY',
+  });
   try {
     const publicPost = await posts.createPost(publicGroup.id, auth, { title: 'Public', body: 'Visible' });
     const privatePost = await posts.createPost(privateGroup.id, auth, { title: 'Private', body: 'Hidden' });

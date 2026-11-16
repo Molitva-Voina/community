@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const read = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
-test('community creation is restricted to clergy or church accounts', () => {
+test('every active legacy account can create a two-type community', () => {
   const groupsRoute = read('src/api/routes/groups.js');
   const groupsService = read('src/services/groups-service.js');
   const adminRoute = read('src/api/routes/admin.js');
@@ -16,8 +16,8 @@ test('community creation is restricted to clergy or church accounts', () => {
   const groupModel = read('src/api/models/group.prisma');
 
   assert.match(groupsRoute, /groups\.createCommunity\(req\.auth, req\.body\)/);
-  assert.match(groupsService, /new Set\(\['CHURCH', 'CLERGY'\]\)/);
-  assert.match(groupsService, /owner\.reviewStatus === 'APPROVED'/);
+  assert.match(groupsService, /new Set\(\['LAYPERSON', 'CHURCH', 'CLERGY'\]\)/);
+  assert.match(groupsService, /const GROUP_TYPES = \['PUBLIC', 'INVITE_ONLY'\]/);
   assert.match(groupsService, /community\.groups\.create/);
   assert.match(groupsService, /COMMUNITY_CREATOR_REQUIRED/);
   assert.match(groupsService, /primary[\s\S]*createGroup\(auth\.actorUserId, body\)/);
@@ -27,11 +27,28 @@ test('community creation is restricted to clergy or church accounts', () => {
   assert.match(adminRoute, /community\.groups\.moderate/);
   assert.match(adminRoute, /community\.members\.moderate/);
   assert.match(adminRoute, /community\.content\.moderate/);
-  assert.match(postsService, /isOwner\(context\.member\).*community\.content\.delete_any/s);
+  assert.match(postsService, /changeCommentStatus[\s\S]*isOwner\(context\.member\).*community\.content\.delete_any/s);
+  assert.match(
+    postsService,
+    /changePostStatus[\s\S]*const canModerate = hasPermission\(auth, 'community\.content\.delete_any'\)/,
+  );
   assert.match(groupModel, /churchAccountUserId\s+BigInt\?\s+@unique/);
 });
 
-test('community posts require ownership or an explicit publishing permission', () => {
+test('legacy closed-community invite remains retrievable without exposing stored secrets', () => {
+  const service = read('src/services/groups-service.js');
+  const model = read('src/api/models/group-invitation.prisma');
+  const openapi = read('src/docs/openapi.js');
+
+  assert.match(service, /legacyPermanent: true/);
+  assert.match(service, /tokenCiphertext: encryptInvitationToken\(token\)/);
+  assert.match(service, /delete safe\.tokenHash/);
+  assert.match(service, /delete safe\.tokenCiphertext/);
+  assert.match(model, /legacyPermanent\s+Boolean\s+@default\(false\)/);
+  assert.match(openapi, /GroupInvitation:[\s\S]*Повторно возвращается только для постоянной PHP invite-ссылки/);
+});
+
+test('target community posts require ownership while delegation remains internal', () => {
   const access = read('src/services/access.js');
   const postsService = read('src/services/posts-service.js');
   const groupsService = read('src/services/groups-service.js');
@@ -40,7 +57,7 @@ test('community posts require ownership or an explicit publishing permission', (
 
   assert.match(access, /member\.role === 'OWNER' \|\| member\.canPublish === true/);
   assert.match(access, /PUBLISHING_PERMISSION_REQUIRED/);
-  assert.match(postsService, /requireGroupPublisher\(prisma, groupId, auth\)/);
+  assert.match(postsService, /requireGroupOwner\(prisma, groupId, auth\)/);
   assert.match(groupsService, /async function changeMemberPublishing/);
   assert.match(groupsService, /async function changeMemberPublishing[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
   assert.match(groupsRoute, /members\/:userId\/publishing/);
@@ -95,8 +112,8 @@ test('approved prayer topics support safe pool removal and miracles have a moder
   assert.match(migration, /CREATE TABLE "community"\."miracles"/);
   assert.match(miracleRoute, /admin\/miracles\/:miracleId\/\$\{suffix\}/);
   assert.match(miracleRoute, /delete\([\s\S]*\/miracles\/:miracleId[\s\S]*miracles\.remove/);
-  assert.match(miracleService, /author\?\.reviewStatus === 'APPROVED'/);
-  assert.match(miracleService, /status: trusted \? 'PUBLISHED' : 'PENDING'/);
+  assert.match(miracleService, /status: 'PENDING'/);
+  assert.match(miracleService, /trustedAuthor: false/);
   assert.match(miracleService, /action: approved \? 'APPROVE_MIRACLE' : 'REJECT_MIRACLE'/);
   assert.match(miracleService, /action: 'DELETE'/);
 });

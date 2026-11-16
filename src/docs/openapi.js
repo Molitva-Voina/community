@@ -1,3 +1,5 @@
+const settings = require('../config/settings');
+
 const endpointRows = [
   ['get', '/health', 'Проверка процесса'],
   ['get', '/ready', 'Проверка готовности'],
@@ -143,7 +145,17 @@ const endpointRows = [
   ['post', '/v1/admin/support/conversations/{conversationId}/messages', 'Ответ оператора'],
   ['patch', '/v1/admin/support/conversations/{conversationId}/status', 'Сменить статус обращения'],
   ['post', '/v1/admin/support/conversations/{conversationId}/close', 'Закрыть обращение оператором'],
-];
+].filter(([, path]) => {
+  if (
+    !settings.features.automaticPrayerSchedules &&
+    (path.includes('automatic-prayer-schedules') || path.endsWith('/schedule'))
+  )
+    return false;
+  if (!settings.features.prayerRequests && path.includes('prayer-request')) return false;
+  if (!settings.features.joinRequests && path.includes('join-requests')) return false;
+  if (!settings.features.reports && path.includes('/reports')) return false;
+  return true;
+});
 
 const anonymousOperations = new Set(['get /health', 'get /ready']);
 const metricsOperations = new Set(['get /metrics']);
@@ -177,6 +189,9 @@ const optionalAuthOperations = new Set([
   'get /v1/posts/{postId}/attachments/{attachmentId}/download-url',
 ]);
 const responseItemSchemas = new Map([
+  ['post /v1/groups', ['CommunityCreateResult', false]],
+  ['get /v1/groups/{groupId}/invitations', ['GroupInvitation', true]],
+  ['post /v1/groups/{groupId}/invitations', ['GroupInvitation', false]],
   ['get /v1/groups', ['PublicGroup', true]],
   ['get /v1/groups/{groupId}', ['PublicGroup', false]],
   ['get /v1/groups/{groupId}/schedule', ['GroupWeeklySchedule', false]],
@@ -316,9 +331,19 @@ for (const [method, path, summary] of endpointRows) {
                     : confirmOperations.has(`${method} ${path}`)
                       ? { uploadSessionId: '550e8400-e29b-41d4-a716-446655440000' }
                       : requestItemSchema === 'ReligiousCommunityCreateRequest'
-                        ? { name: 'Приходское сообщество', groupType: 'PUBLIC', timezone: 'Europe/Moscow' }
+                        ? {
+                            name: 'Приходское сообщество',
+                            description: 'Сообщество прихожан',
+                            groupType: 'PUBLIC',
+                            timezone: 'Europe/Moscow',
+                          }
                         : requestItemSchema === 'ChurchGroupCreateRequest'
-                          ? { ownerUserId: '42', name: 'Храм святителя Николая', timezone: 'Europe/Moscow' }
+                          ? {
+                              ownerUserId: '42',
+                              name: 'Храм святителя Николая',
+                              description: 'Официальное сообщество храма',
+                              timezone: 'Europe/Moscow',
+                            }
                           : requestItemSchema === 'GroupUpdateRequest'
                             ? { timezone: 'Europe/Moscow' }
                             : requestItemSchema === 'GroupWeeklyScheduleReplaceRequest'
@@ -463,7 +488,6 @@ module.exports = {
           'groupType',
           'timezone',
           'allowComments',
-          'autoPrayerSchedule',
           'isChurchCommunity',
           'avatarUrl',
           'coverUrl',
@@ -476,7 +500,7 @@ module.exports = {
           id: { type: 'string' },
           name: { type: 'string' },
           description: { type: ['string', 'null'] },
-          groupType: { const: 'PUBLIC' },
+          groupType: { enum: ['PUBLIC', 'INVITE_ONLY'] },
           timezone: {
             type: ['string', 'null'],
             maxLength: 255,
@@ -484,7 +508,6 @@ module.exports = {
             example: 'Europe/Moscow',
           },
           allowComments: { type: 'boolean' },
-          autoPrayerSchedule: { type: 'boolean' },
           isChurchCommunity: { type: 'boolean' },
           avatarUrl: { type: ['string', 'null'], format: 'uri' },
           coverUrl: { type: ['string', 'null'], format: 'uri' },
@@ -510,6 +533,67 @@ module.exports = {
             ],
           },
         },
+      },
+      InitialInvitation: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'token', 'maxUses', 'useCount', 'expiresAt'],
+        properties: {
+          id: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          token: { type: 'string', minLength: 40 },
+          maxUses: { type: ['integer', 'null'], minimum: 1 },
+          useCount: { type: 'integer', minimum: 0 },
+          expiresAt: { type: ['string', 'null'], format: 'date-time' },
+        },
+      },
+      GroupInvitation: {
+        type: 'object',
+        additionalProperties: false,
+        required: [
+          'id',
+          'groupId',
+          'invitedUserId',
+          'createdByUserId',
+          'maxUses',
+          'useCount',
+          'expiresAt',
+          'revokedByUserId',
+          'revokedAt',
+          'createdAt',
+          'legacyPermanent',
+        ],
+        properties: {
+          id: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          groupId: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          invitedUserId: { type: ['string', 'null'], pattern: '^[1-9][0-9]*$' },
+          createdByUserId: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          maxUses: { type: ['integer', 'null'], minimum: 1 },
+          useCount: { type: 'integer', minimum: 0 },
+          expiresAt: { type: ['string', 'null'], format: 'date-time' },
+          revokedByUserId: { type: ['string', 'null'], pattern: '^[1-9][0-9]*$' },
+          revokedAt: { type: ['string', 'null'], format: 'date-time' },
+          createdAt: { type: 'string', format: 'date-time' },
+          legacyPermanent: { type: 'boolean' },
+          token: {
+            type: 'string',
+            minLength: 20,
+            description: 'Повторно возвращается только для постоянной PHP invite-ссылки',
+          },
+        },
+      },
+      CommunityCreateResult: {
+        allOf: [
+          { $ref: '#/components/schemas/PublicGroup' },
+          {
+            type: 'object',
+            required: ['initialInvitation'],
+            properties: {
+              initialInvitation: {
+                oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/InitialInvitation' }],
+              },
+            },
+          },
+        ],
       },
       GroupScheduleWindow: {
         type: 'object',
@@ -584,7 +668,7 @@ module.exports = {
       PrayerRequestTopicCreateRequest: {
         type: 'object',
         additionalProperties: false,
-        required: ['name'],
+        required: ['name', 'description'],
         properties: {
           code: { type: 'string', minLength: 2, maxLength: 64, pattern: '^[a-z0-9][a-z0-9_-]*$' },
           name: { type: 'string', minLength: 2, maxLength: 120 },
@@ -720,11 +804,11 @@ module.exports = {
       ChurchGroupCreateRequest: {
         type: 'object',
         additionalProperties: false,
-        required: ['ownerUserId', 'name', 'timezone'],
+        required: ['ownerUserId', 'name', 'description', 'timezone'],
         properties: {
           ownerUserId: { type: 'string', pattern: '^[1-9][0-9]*$' },
           name: { type: 'string', minLength: 1, maxLength: 100 },
-          description: { type: 'string', maxLength: 5000 },
+          description: { type: 'string', minLength: 1, maxLength: 5000 },
           allowComments: { type: 'boolean', default: true },
           timezone: { type: 'string', maxLength: 255, example: 'Europe/Moscow' },
         },
@@ -732,14 +816,14 @@ module.exports = {
       ReligiousCommunityCreateRequest: {
         type: 'object',
         additionalProperties: false,
-        required: ['name'],
+        required: ['name', 'description'],
         properties: {
           name: { type: 'string', minLength: 1, maxLength: 100 },
-          description: { type: 'string', maxLength: 5000 },
+          description: { type: 'string', minLength: 1, maxLength: 5000 },
           groupType: {
-            enum: ['PUBLIC', 'PRIVATE', 'INVITE_ONLY'],
+            enum: ['PUBLIC', 'INVITE_ONLY'],
             default: 'PUBLIC',
-            description: 'Для аккаунта храма сервер всегда использует PUBLIC',
+            description: 'Закрытое сообщество атомарно возвращает initialInvitation',
           },
           allowComments: { type: 'boolean', default: true },
           timezone: {
@@ -755,8 +839,8 @@ module.exports = {
         additionalProperties: false,
         properties: {
           name: { type: 'string', minLength: 1, maxLength: 100 },
-          description: { type: ['string', 'null'], maxLength: 5000 },
-          groupType: { enum: ['PUBLIC', 'PRIVATE', 'INVITE_ONLY'] },
+          description: { type: 'string', minLength: 1, maxLength: 5000 },
+          groupType: { enum: ['PUBLIC', 'INVITE_ONLY'] },
           allowComments: { type: 'boolean' },
           timezone: { type: 'string', maxLength: 255, example: 'Europe/Moscow' },
         },
@@ -766,7 +850,6 @@ module.exports = {
         additionalProperties: false,
         properties: {
           allowComments: { type: 'boolean' },
-          autoPrayerSchedule: { type: 'boolean' },
         },
       },
       AdminTimezoneUpdateRequest: {

@@ -6,9 +6,13 @@ const { authenticate, requirePermission } = require('../../middleware/auth');
 const asyncHandler = require('../../utils/async-handler');
 const { success } = require('../../utils/json');
 const v = require('../../utils/validation');
+const settings = require('../../config/settings');
 
 const router = express.Router();
 const ok = (res, req, data, meta) => res.json(success(req, data, meta));
+router.use((req, _res, next) =>
+  !settings.features.reports && /^\/admin\/reports(?:\/|$)/.test(req.path) ? next('router') : next(),
+);
 router.use(authenticate);
 
 router.get(

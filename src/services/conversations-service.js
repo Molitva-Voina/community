@@ -8,8 +8,30 @@ const identityClient = require('../integrations/identity-client');
 const eventPublisher = require('../integrations/event-publisher');
 const attachmentsService = require('./attachments-service');
 const { canonicalUserPair, supportTransitions, canTransitionSupport } = require('../domain/rules');
+const profileCache = require('../integrations/profile-cache');
 
 const SUPPORT_TRANSITIONS = supportTransitions;
+
+async function withMemberProfiles(conversations) {
+  const rows = Array.isArray(conversations) ? conversations : [conversations];
+  const userIds = rows.flatMap((conversation) => conversation?.members?.map((member) => member.userId) ?? []);
+  const profiles = new Map((await profileCache.getMany(userIds)).map((profile) => [String(profile.id), profile]));
+  const hydrate = (conversation) =>
+    conversation
+      ? {
+          ...conversation,
+          members: conversation.members?.map((member) => ({
+            ...member,
+            user: profiles.get(String(member.userId)) ?? {
+              id: String(member.userId),
+              displayName: 'Пользователь',
+              avatarUrl: null,
+            },
+          })),
+        }
+      : conversation;
+  return Array.isArray(conversations) ? conversations.map(hydrate) : hydrate(conversations);
+}
 
 function cursorWhere(cursor) {
   return cursor ? { id: { lt: cursor.id } } : {};
@@ -31,16 +53,17 @@ async function listUserConversations(actorUserId, query, type) {
       messages: { where: { status: 'PUBLISHED' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 },
     },
   });
-  return result(rows, pagination.limit);
+  return result(await withMemberProfiles(rows), pagination.limit);
 }
 
 async function getConversation(conversationId, actorUserId, type) {
   const member = await requireConversationMember(prisma, conversationId, actorUserId);
   if (type && member.conversation.conversationType !== type) throw errors.notFound();
-  return prisma.conversation.findUnique({
+  const conversation = await prisma.conversation.findUnique({
     where: { id: conversationId },
     include: { members: true, directPair: true, statusEvents: { orderBy: { id: 'desc' }, take: 50 } },
   });
+  return withMemberProfiles(conversation);
 }
 
 async function getOrCreateDirectConversation(actorUserId, otherUserId) {

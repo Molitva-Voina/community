@@ -51,6 +51,7 @@ function validateConfiguration() {
       ['COMMUNITY_S3_SECRET_KEY', settings.storage.secretAccessKey],
       ['CLAMAV_HOST', settings.clamav.host],
       ['RABBITMQ_URL', settings.eventBus.url],
+      ['COMMUNITY_INVITATION_ENCRYPTION_KEY', settings.invitation.encryptionKey],
     ]) {
       if (!value) throw new Error(`Missing production configuration: ${name}`);
     }
@@ -73,10 +74,14 @@ function validateConfiguration() {
     if (settings.rateLimit.backend !== 'database') {
       throw new Error('RATE_LIMIT_BACKEND must be database in production');
     }
+    if ([...settings.invitation.encryptionKey].length < 32) {
+      throw new Error('COMMUNITY_INVITATION_ENCRYPTION_KEY must contain at least 32 characters');
+    }
     for (const [name, value] of [
       ['COMMUNITY_S3_ACCESS_KEY', settings.storage.accessKeyId],
       ['COMMUNITY_S3_SECRET_KEY', settings.storage.secretAccessKey],
       ['METRICS_BEARER_TOKEN', settings.api.metricsBearerToken],
+      ['COMMUNITY_INVITATION_ENCRYPTION_KEY', settings.invitation.encryptionKey],
     ]) {
       if (isPlaceholder(value)) throw new Error(`${name} must not use a default value in production`);
     }

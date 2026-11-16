@@ -17,7 +17,7 @@ test('health and OpenAPI endpoints expose stable contracts', async (t) => {
   assert.equal(typeof health.meta.requestId, 'string');
   const document = await fetch(`${base}/openapi`).then((response) => response.json());
   assert.equal(document.openapi, '3.1.0');
-  assert.ok(Object.keys(document.paths).length >= 80);
+  assert.ok(Object.keys(document.paths).length >= 60);
   assert.ok(document.paths['/v1/groups/{groupId}/transfer-ownership'].post);
   assert.equal(document.info.version, '2.0.0');
   assert.deepEqual(document.paths['/v1/feed'].get.security, [{}, { bearerAuth: [] }]);
@@ -30,21 +30,26 @@ test('health and OpenAPI endpoints expose stable contracts', async (t) => {
   );
   assert.deepEqual(document.paths['/v1/groups/{groupId}/members'].get.security, [{ bearerAuth: [] }]);
   assert.ok(document.components.schemas.PublicGroup);
-  assert.ok(document.components.schemas.PrayerRequestTopic);
-  assert.ok(document.components.schemas.PrayerRequestTopicAdmin);
+  assert.equal(document.paths['/v1/prayer-request-topics'], undefined);
+  assert.equal(document.paths['/v1/groups/{groupId}/prayer-requests'], undefined);
+  assert.equal(document.paths['/v1/groups/{groupId}/join-requests'], undefined);
+  assert.equal(document.paths['/v1/automatic-prayer-schedules'], undefined);
+  assert.equal(document.paths['/v1/reports'], undefined);
+  for (const route of [
+    '/v1/automatic-prayer-schedules',
+    '/v1/groups/1/prayer-requests',
+    '/v1/groups/1/join-requests',
+    '/v1/reports',
+  ]) {
+    const hidden = await fetch(`${base}${route}`);
+    assert.equal(hidden.status, 404, route);
+    assert.equal((await hidden.json()).error.code, 'RESOURCE_NOT_FOUND');
+  }
   assert.ok(document.components.schemas.MiraclePublic);
   assert.ok(document.components.schemas.MiraclePrivate);
-  assert.deepEqual(document.paths['/v1/groups/{groupId}/prayer-requests'].get.security, [{}, { bearerAuth: [] }]);
-  assert.deepEqual(document.paths['/v1/groups/{groupId}/prayer-requests'].post.security, [{ bearerAuth: [] }]);
-  assert.deepEqual(document.paths['/v1/admin/prayer-request-topics'].get.security, [{ bearerAuth: [] }]);
   assert.deepEqual(document.paths['/v1/miracles'].get.security, [{}, { bearerAuth: [] }]);
   assert.deepEqual(document.paths['/v1/miracles/{miracleId}'].delete.security, [{ bearerAuth: [] }]);
   assert.deepEqual(document.paths['/v1/admin/miracles/moderation'].get.security, [{ bearerAuth: [] }]);
-  assert.deepEqual(document.paths['/v1/admin/prayer-requests/moderation'].get.security, [{ bearerAuth: [] }]);
-  assert.equal(
-    document.paths['/v1/admin/prayer-request-topics'].post.requestBody.content['application/json'].schema.$ref,
-    '#/components/schemas/PrayerRequestTopicCreateRequest',
-  );
   assert.ok(document.paths['/v1/admin/groups/{groupId}/timezone'].patch);
   assert.ok(document.components.schemas.PublicGroup.required.includes('timezone'));
   assert.deepEqual(document.components.schemas.AdminTimezoneUpdateRequest.required, ['timezone', 'reason']);
@@ -52,7 +57,7 @@ test('health and OpenAPI endpoints expose stable contracts', async (t) => {
     document.paths['/v1/groups'].post.requestBody.content['application/json'].schema.$ref,
     '#/components/schemas/ReligiousCommunityCreateRequest',
   );
-  assert.deepEqual(document.components.schemas.ReligiousCommunityCreateRequest.required, ['name']);
+  assert.deepEqual(document.components.schemas.ReligiousCommunityCreateRequest.required, ['name', 'description']);
   const membersResponse = await fetch(`${base}/v1/groups/1/members`);
   assert.equal(membersResponse.status, 401);
   assert.equal((await membersResponse.json()).error.code, 'AUTH_REQUIRED');

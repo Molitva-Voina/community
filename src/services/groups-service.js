@@ -15,8 +15,9 @@ const identityClient = require('../integrations/identity-client');
 const eventPublisher = require('../integrations/event-publisher');
 const attachments = require('./attachments-service');
 const { hasPermission } = require('../middleware/auth');
+const settings = require('../config/settings');
+const { encryptInvitationToken, decryptInvitationToken } = require('../utils/invitation-token');
 const {
-  PUBLIC_GROUP_WHERE,
   PUBLIC_GROUP_SELECT,
   groupVisibilityWhere,
   isActiveAuth,
@@ -25,29 +26,68 @@ const {
   loadProfileMap,
 } = require('./public-content-policy');
 
-const GROUP_TYPES = ['PUBLIC', 'PRIVATE', 'INVITE_ONLY'];
+const GROUP_TYPES = ['PUBLIC', 'INVITE_ONLY'];
 const MEMBER_ROLES = ['MEMBER', 'MODERATOR'];
-const SELF_SERVICE_ACCOUNT_KINDS = new Set(['CHURCH', 'CLERGY']);
+const SELF_SERVICE_ACCOUNT_KINDS = new Set(['LAYPERSON', 'CHURCH', 'CLERGY']);
 
 function communityCreationMode(auth, owner) {
-  if (SELF_SERVICE_ACCOUNT_KINDS.has(owner?.accountKind) && owner.reviewStatus === 'APPROVED') {
-    return owner.accountKind === 'CHURCH' ? 'CHURCH_SELF_SERVICE' : 'CLERGY_SELF_SERVICE';
+  if (SELF_SERVICE_ACCOUNT_KINDS.has(owner?.accountKind)) {
+    return owner.accountKind === 'CHURCH' ? 'CHURCH_SELF_SERVICE' : 'USER_SELF_SERVICE';
   }
   return hasPermission(auth, 'community.groups.create') ? 'PRIVILEGED' : null;
+}
+
+async function createInitialInvitation(tx, groupId, actorUserId) {
+  const token = randomBytes(32).toString('base64url');
+  const invitation = await tx.groupInvitation.create({
+    data: {
+      groupId,
+      tokenHash: createHash('sha256').update(token).digest('hex'),
+      tokenCiphertext: encryptInvitationToken(token),
+      legacyPermanent: true,
+      invitedUserId: null,
+      createdByUserId: actorUserId,
+      maxUses: null,
+      expiresAt: null,
+    },
+  });
+  return {
+    id: String(invitation.id),
+    token,
+    maxUses: invitation.maxUses,
+    useCount: invitation.useCount,
+    expiresAt: invitation.expiresAt,
+  };
+}
+
+function presentInvitation(invitation, { revealLegacyToken = false, token } = {}) {
+  const safe = { ...invitation };
+  const tokenCiphertext = safe.tokenCiphertext;
+  delete safe.tokenHash;
+  delete safe.tokenCiphertext;
+  const revealed =
+    token ??
+    (revealLegacyToken && safe.legacyPermanent && tokenCiphertext
+      ? decryptInvitationToken(tokenCiphertext)
+      : undefined);
+  return { ...safe, ...(revealed ? { token: revealed } : {}) };
 }
 
 function cursorWhere(cursor, field = 'id') {
   return cursor ? { [field]: { lt: cursor.id } } : {};
 }
 
-async function listPublicGroups(query) {
+async function listPublicGroups(query, auth = null) {
   const pagination = page(query);
   const q = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : '';
   const groupType = query.type ? v.enumValue(query.type, 'type', GROUP_TYPES) : undefined;
-  if (groupType && groupType !== 'PUBLIC') return { items: [], nextCursor: null };
+  const authenticated = Boolean(auth?.actorUserId && auth?.accountStatus === 'ACTIVE');
+  if (!authenticated && groupType && groupType !== 'PUBLIC') return { items: [], nextCursor: null };
   const rows = await prisma.group.findMany({
     where: {
-      ...PUBLIC_GROUP_WHERE,
+      status: 'ACTIVE',
+      deletedAt: null,
+      ...(authenticated ? (groupType ? { groupType } : {}) : { groupType: 'PUBLIC' }),
       ...cursorWhere(pagination.cursor),
       ...(q
         ? {
@@ -57,10 +97,30 @@ async function listPublicGroups(query) {
     },
     orderBy: [{ id: 'desc' }],
     take: pagination.take,
-    select: PUBLIC_GROUP_SELECT,
+    select: {
+      ...PUBLIC_GROUP_SELECT,
+      ...(authenticated
+        ? {
+            members: {
+              where: { userId: auth.actorUserId },
+              take: 1,
+              select: {
+                role: true,
+                status: true,
+                canPublish: true,
+                canCreatePrayer: true,
+                canManageSettings: true,
+              },
+            },
+          }
+        : {}),
+    },
   });
   const paged = result(rows, pagination.limit);
-  return { ...paged, items: paged.items.map((row) => mapGroup(row)) };
+  return {
+    ...paged,
+    items: paged.items.map((row) => mapGroup(row, authenticated ? (row.members?.[0] ?? null) : undefined)),
+  };
 }
 
 async function listMyGroups(actorUserId, query) {
@@ -133,7 +193,7 @@ async function createGroup(actorUserId, body) {
   v.object(body);
   const data = {
     name: v.string(body.name, 'name', { min: 1, max: 100 }),
-    description: v.string(body.description, 'description', { max: 5000, optional: true }),
+    description: v.string(body.description, 'description', { min: 1, max: 5000 }),
     groupType: v.enumValue(body.groupType ?? 'PUBLIC', 'groupType', GROUP_TYPES),
     allowComments: body.allowComments == null ? true : v.boolean(body.allowComments, 'allowComments'),
     createdByUserId: actorUserId,
@@ -157,7 +217,9 @@ async function createGroup(actorUserId, body) {
       groupId: String(created.id),
       groupType: created.groupType,
     });
-    return created;
+    const initialInvitation =
+      created.groupType === 'INVITE_ONLY' ? await createInitialInvitation(tx, created.id, actorUserId) : null;
+    return { ...created, initialInvitation };
   });
   return group;
 }
@@ -186,7 +248,7 @@ async function createChurchGroup(auth, body, verifiedOwner = null) {
   }
   const data = {
     name: v.string(body.name, 'name', { min: 1, max: 100 }),
-    description: v.string(body.description, 'description', { max: 5000, optional: true }),
+    description: v.string(body.description, 'description', { min: 1, max: 5000 }),
     groupType: 'PUBLIC',
     allowComments: body.allowComments == null ? true : v.boolean(body.allowComments, 'allowComments'),
     createdByUserId: auth.actorUserId,
@@ -222,10 +284,7 @@ async function createCommunity(auth, body) {
   const owner = await identityClient.verifyUserAvailability(auth.actorUserId);
   const creationMode = communityCreationMode(auth, owner);
   if (!creationMode) {
-    throw errors.forbidden(
-      'COMMUNITY_CREATOR_REQUIRED',
-      'Создавать сообщества могут только подтверждённые храмы и священнослужители',
-    );
+    throw errors.forbidden('COMMUNITY_CREATOR_REQUIRED', 'Этот тип аккаунта не может создавать сообщества');
   }
   let created;
   if (creationMode === 'CHURCH_SELF_SERVICE') {
@@ -233,20 +292,21 @@ async function createCommunity(auth, body) {
       where: { churchAccountUserId: auth.actorUserId },
       select: { id: true },
     });
-    created = primary
-      ? await createGroup(auth.actorUserId, body)
-      : await createChurchGroup(
-          auth,
-          {
-            ...body,
-            ownerUserId: String(auth.actorUserId),
-          },
-          owner,
-        );
+    created =
+      primary || body.groupType === 'INVITE_ONLY'
+        ? await createGroup(auth.actorUserId, body)
+        : await createChurchGroup(
+            auth,
+            {
+              ...body,
+              ownerUserId: String(auth.actorUserId),
+            },
+            owner,
+          );
   } else {
     created = await createGroup(auth.actorUserId, body);
   }
-  return getGroup(created.id, auth);
+  return { ...(await getGroup(created.id, auth)), initialInvitation: created.initialInvitation ?? null };
 }
 
 function churchCommunityDefaults(owner) {
@@ -256,7 +316,9 @@ function churchCommunityDefaults(owner) {
   return {
     ownerUserId: String(owner.id),
     name: (churchName || displayName || `Храм ${owner.id}`).slice(0, 100),
-    description: churchAddress ? `Адрес храма: ${churchAddress}` : undefined,
+    description: churchAddress
+      ? `Адрес храма: ${churchAddress}`
+      : `Сообщество ${churchName || displayName || owner.id}`,
     allowComments: true,
     timezone: owner.preferences?.timezone || 'Europe/Moscow',
   };
@@ -294,8 +356,7 @@ async function updateGroup(groupId, auth, body) {
   const { group } = await requireGroupOwner(prisma, groupId, auth);
   const data = {};
   if ('name' in body) data.name = v.string(body.name, 'name', { min: 1, max: 100 });
-  if ('description' in body)
-    data.description = body.description == null ? null : v.string(body.description, 'description', { max: 5000 });
+  if ('description' in body) data.description = v.string(body.description, 'description', { min: 1, max: 5000 });
   if ('groupType' in body) data.groupType = v.enumValue(body.groupType, 'groupType', GROUP_TYPES);
   if ('allowComments' in body) data.allowComments = v.boolean(body.allowComments, 'allowComments');
   if ('timezone' in body) {
@@ -335,6 +396,7 @@ async function updateGroupSettings(groupId, auth, body) {
   const data = {};
   if ('allowComments' in body) data.allowComments = v.boolean(body.allowComments, 'allowComments');
   if ('autoPrayerSchedule' in body) {
+    if (!settings.features.automaticPrayerSchedules) throw errors.notFound('ROUTE_NOT_FOUND', 'Маршрут не найден');
     data.autoPrayerSchedule = v.boolean(body.autoPrayerSchedule, 'autoPrayerSchedule');
   }
   if (!Object.keys(data).length) throw errors.badRequest('EMPTY_UPDATE', 'Нет настроек для изменения');
@@ -866,7 +928,8 @@ async function listInvitations(groupId, auth, query) {
     orderBy: { id: 'desc' },
     take: pagination.take,
   });
-  return result(rows, pagination.limit);
+  const paged = result(rows, pagination.limit);
+  return { ...paged, items: paged.items.map((row) => presentInvitation(row, { revealLegacyToken: true })) };
 }
 
 async function createInvitation(groupId, auth, body) {
@@ -886,17 +949,18 @@ async function createInvitation(groupId, auth, body) {
       expiresAt: v.date(body.expiresAt, 'expiresAt', true),
     },
   });
-  return { ...invitation, token };
+  return presentInvitation(invitation, { token });
 }
 
 async function revokeInvitation(groupId, invitationId, auth) {
   await requireGroupManager(prisma, groupId, auth);
   const invitation = await prisma.groupInvitation.findFirst({ where: { id: invitationId, groupId, revokedAt: null } });
   if (!invitation) throw errors.notFound();
-  return prisma.groupInvitation.update({
+  const revoked = await prisma.groupInvitation.update({
     where: { id: invitationId },
     data: { revokedAt: new Date(), revokedByUserId: auth.actorUserId },
   });
+  return presentInvitation(revoked);
 }
 
 async function acceptInvitation(actorUserId, token) {

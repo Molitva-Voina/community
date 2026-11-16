@@ -1,6 +1,5 @@
 enum GroupType {
   PUBLIC      @map("public")
-  PRIVATE     @map("private")
   INVITE_ONLY @map("invite_only")
 
   @@map("group_type")

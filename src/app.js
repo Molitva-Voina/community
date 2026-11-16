@@ -127,6 +127,16 @@ app.get('/openapi.json', (req, res) => res.json(openapi));
 app.use('/internal/v1', internalRouter);
 
 app.use(express.json({ limit: '1mb' }));
+app.use('/v1', (req, res, next) => {
+  const path = req.path;
+  const hidden =
+    (!settings.features.automaticPrayerSchedules &&
+      (path === '/automatic-prayer-schedules' || /^\/groups\/[^/]+\/schedule$/.test(path))) ||
+    (!settings.features.prayerRequests && /prayer-request/.test(path)) ||
+    (!settings.features.joinRequests && /join-requests/.test(path)) ||
+    (!settings.features.reports && /^\/(?:admin\/)?reports(?:\/|$)/.test(path));
+  return hidden ? notFoundHandler(req, res, next) : next();
+});
 app.use(
   '/v1',
   (req, res, next) => {
@@ -139,7 +149,15 @@ app.use(
   rateLimit,
   idempotency,
 );
-app.use('/v1', groupsRouter, miraclesRouter, postsRouter, conversationsRouter, reportsRouter, adminRouter);
+app.use(
+  '/v1',
+  groupsRouter,
+  miraclesRouter,
+  postsRouter,
+  conversationsRouter,
+  ...(settings.features.reports ? [reportsRouter] : []),
+  adminRouter,
+);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

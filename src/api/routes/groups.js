@@ -7,15 +7,29 @@ const { authenticate, optionalAuthenticate } = require('../../middleware/auth');
 const asyncHandler = require('../../utils/async-handler');
 const { success } = require('../../utils/json');
 const v = require('../../utils/validation');
+const settings = require('../../config/settings');
 
 const router = express.Router();
 const ok = (res, req, data, meta) => res.json(success(req, data, meta));
+
+router.use((req, _res, next) => {
+  const path = req.path;
+  if (
+    (!settings.features.automaticPrayerSchedules &&
+      (path === '/automatic-prayer-schedules' || /\/groups\/[^/]+\/schedule$/.test(path))) ||
+    (!settings.features.prayerRequests && /prayer-request/.test(path)) ||
+    (!settings.features.joinRequests && /join-requests/.test(path))
+  ) {
+    return next('router');
+  }
+  return next();
+});
 
 router.get(
   '/groups',
   optionalAuthenticate,
   asyncHandler(async (req, res) => {
-    const data = await groups.listPublicGroups(req.query);
+    const data = await groups.listPublicGroups(req.query, req.auth);
     ok(res, req, data.items, { nextCursor: data.nextCursor });
   }),
 );

@@ -106,7 +106,6 @@ function mapGroup(row, membership = undefined) {
     groupType: row.groupType,
     timezone: row.timezone ?? null,
     allowComments: row.allowComments !== false,
-    autoPrayerSchedule: row.autoPrayerSchedule === true,
     isChurchCommunity: row.churchAccountUserId != null,
     avatarUrl: null,
     coverUrl: null,

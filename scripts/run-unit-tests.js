@@ -5,6 +5,7 @@ const files = [
   'tests/contract.test.js',
   'tests/http.test.js',
   'tests/identity-client.test.js',
+  'tests/invitation-token.test.js',
   'tests/service-auth.test.js',
   'tests/unit.test.js',
 ];

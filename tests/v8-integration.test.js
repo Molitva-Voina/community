@@ -35,7 +35,11 @@ test('v8 MinIO upload, ClamAV, ACL and durable cleanup flow', { skip: !enabled }
   const owner = BigInt(`91${String(Date.now()).slice(-10)}`);
   const ownerAuth = auth(owner);
   await storage.ensureBucket();
-  const group = await groups.createGroup(owner, { name: `storage-v8-${Date.now()}`, groupType: 'PUBLIC' });
+  const group = await groups.createGroup(owner, {
+    name: `storage-v8-${Date.now()}`,
+    description: 'Интеграционная группа проверки файлов',
+    groupType: 'PUBLIC',
+  });
   try {
     const post = await posts.createPost(group.id, ownerAuth, { title: 'Storage v8', body: 'safe body' });
     const image = await sharp({

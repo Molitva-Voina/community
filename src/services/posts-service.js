@@ -2,7 +2,7 @@ const prisma = require('../config/prisma');
 const { errors } = require('../errors/app-error');
 const v = require('../utils/validation');
 const { page, result } = require('../utils/pagination');
-const { isOwner, requireGroupVisible, requireGroupMember, requireGroupPublisher } = require('./access');
+const { isOwner, requireGroupVisible, requireGroupMember, requireGroupOwner } = require('./access');
 const { hasPermission } = require('../middleware/auth');
 const eventPublisher = require('../integrations/event-publisher');
 const attachmentsService = require('./attachments-service');
@@ -101,7 +101,7 @@ async function setPostLike(postId, auth, liked) {
 
 async function createPost(groupId, auth, body) {
   v.object(body);
-  await requireGroupPublisher(prisma, groupId, auth);
+  await requireGroupOwner(prisma, groupId, auth);
   return prisma.$transaction(async (tx) => {
     const post = await tx.post.create({
       data: {
@@ -133,10 +133,12 @@ async function updatePost(postId, auth, body) {
 async function changePostStatus(postId, auth, status, reason) {
   const post = await prisma.post.findUnique({ where: { id: postId } });
   if (!post) throw errors.notFound();
-  const context = await requireGroupVisible(prisma, post.groupId, auth);
-  const canModerate = isOwner(context.member) || hasPermission(auth, 'community.content.delete_any');
-  if (status === 'DELETED' && post.authorUserId !== auth.actorUserId && !canModerate) throw errors.notFound();
-  if (status === 'PUBLISHED' && !canModerate) throw errors.notFound();
+  await requireGroupVisible(prisma, post.groupId, auth);
+  // The PHP group screen exposed post deletion only to the administrator.
+  // Group ownership is enough to publish, but it is not an implicit
+  // delete-any permission.
+  const canModerate = hasPermission(auth, 'community.content.delete_any');
+  if (!canModerate) throw errors.notFound();
   if (post.status === status) return post;
   if (status === 'PUBLISHED' && !['DELETED', 'HIDDEN'].includes(post.status)) throw errors.conflict('STATE_CONFLICT');
   const now = new Date();
@@ -242,8 +244,9 @@ async function changeCommentStatus(commentId, auth, status, reason) {
   if (!comment) throw errors.notFound();
   const context = await requireGroupVisible(prisma, comment.post.groupId, auth);
   const canModerate = isOwner(context.member) || hasPermission(auth, 'community.content.delete_any');
-  if (status === 'DELETED' && comment.authorUserId !== auth.actorUserId && !canModerate) throw errors.notFound();
-  if (status === 'PUBLISHED' && !canModerate) throw errors.notFound();
+  // PHP allowed the group owner (or administrator) to remove comments; an
+  // ordinary member could not delete even their own comment from this flow.
+  if (!canModerate) throw errors.notFound();
   const now = new Date();
   return prisma.postComment.update({
     where: { id: commentId },

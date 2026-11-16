@@ -28,6 +28,12 @@ const aliased = (primaryName, aliasName) => {
 };
 
 module.exports = {
+  features: {
+    automaticPrayerSchedules: bool(process.env.FEATURE_AUTOMATIC_PRAYER_SCHEDULES_ENABLED, false),
+    prayerRequests: bool(process.env.FEATURE_PRAYER_REQUESTS_ENABLED, false),
+    joinRequests: bool(process.env.FEATURE_JOIN_REQUESTS_ENABLED, false),
+    reports: bool(process.env.FEATURE_REPORTS_ENABLED, false),
+  },
   deployment: {
     docker: bool(process.env.DOCKER),
     dockerRaw: process.env.DOCKER,
@@ -96,6 +102,11 @@ module.exports = {
     timeoutMs: int(process.env.IDENTITY_TIMEOUT_MS, 3000, 100),
   },
   internalServiceToken: process.env.INTERNAL_SERVICE_TOKEN ?? '',
+  invitation: {
+    encryptionKey:
+      process.env.COMMUNITY_INVITATION_ENCRYPTION_KEY ??
+      ((process.env.NODE_ENV ?? 'development') === 'production' ? '' : 'local-community-invitation-key'),
+  },
   serviceAuth: {
     issuer: process.env.SERVICE_JWT_ISSUER ?? 'molitva-services',
     identityAudience: process.env.IDENTITY_SERVICE_AUDIENCE ?? 'identity-internal',
