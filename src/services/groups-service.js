@@ -126,7 +126,12 @@ async function listPublicGroups(query, auth = null) {
 async function listMyGroups(actorUserId, query) {
   const pagination = page(query);
   const rows = await prisma.groupMember.findMany({
-    where: { userId: actorUserId, ...cursorWhere(pagination.cursor, 'groupId') },
+    where: {
+      userId: actorUserId,
+      status: 'ACTIVE',
+      group: { status: 'ACTIVE', deletedAt: null },
+      ...cursorWhere(pagination.cursor, 'groupId'),
+    },
     orderBy: [{ groupId: 'desc' }],
     take: pagination.take,
     select: {

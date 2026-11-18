@@ -35,6 +35,17 @@ test('every active legacy account can create a two-type community', () => {
   assert.match(groupModel, /churchAccountUserId\s+BigInt\?\s+@unique/);
 });
 
+test('my communities contain only active memberships in active groups', () => {
+  const groupsService = read('src/services/groups-service.js');
+  const listMyGroups = groupsService.slice(
+    groupsService.indexOf('async function listMyGroups'),
+    groupsService.indexOf('async function getGroup'),
+  );
+
+  assert.match(listMyGroups, /status: 'ACTIVE'/);
+  assert.match(listMyGroups, /group: \{ status: 'ACTIVE', deletedAt: null \}/);
+});
+
 test('legacy closed-community invite remains retrievable without exposing stored secrets', () => {
   const service = read('src/services/groups-service.js');
   const model = read('src/api/models/group-invitation.prisma');
