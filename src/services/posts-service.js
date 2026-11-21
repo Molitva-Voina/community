@@ -137,7 +137,9 @@ async function changePostStatus(postId, auth, status, reason) {
   // The PHP group screen exposed post deletion only to the administrator.
   // Group ownership is enough to publish, but it is not an implicit
   // delete-any permission.
-  const canModerate = hasPermission(auth, 'community.content.delete_any');
+  const canDelete = hasPermission(auth, 'community.content.delete_any');
+  const canModerate = canDelete || hasPermission(auth, 'community.content.moderate');
+  if (status === 'DELETED' && !canDelete) throw errors.notFound();
   if (!canModerate) throw errors.notFound();
   if (post.status === status) return post;
   if (status === 'PUBLISHED' && !['DELETED', 'HIDDEN'].includes(post.status)) throw errors.conflict('STATE_CONFLICT');

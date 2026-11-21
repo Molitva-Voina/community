@@ -30,14 +30,13 @@ test('health and OpenAPI endpoints expose stable contracts', async (t) => {
   );
   assert.deepEqual(document.paths['/v1/groups/{groupId}/members'].get.security, [{ bearerAuth: [] }]);
   assert.ok(document.components.schemas.PublicGroup);
-  assert.equal(document.paths['/v1/prayer-request-topics'], undefined);
-  assert.equal(document.paths['/v1/groups/{groupId}/prayer-requests'], undefined);
+  assert.ok(document.paths['/v1/prayer-request-topics'].get);
+  assert.ok(document.paths['/v1/groups/{groupId}/prayer-requests'].post);
   assert.equal(document.paths['/v1/groups/{groupId}/join-requests'], undefined);
   assert.equal(document.paths['/v1/automatic-prayer-schedules'], undefined);
   assert.equal(document.paths['/v1/reports'], undefined);
   for (const route of [
     '/v1/automatic-prayer-schedules',
-    '/v1/groups/1/prayer-requests',
     '/v1/groups/1/join-requests',
     '/v1/reports',
   ]) {

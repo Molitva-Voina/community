@@ -102,6 +102,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-change_me}@community-db:5432/${POSTGRES_DB:-molitva}?schema=community
       SHADOW_DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-change_me}@community-db:5432/${POSTGRES_DB:-molitva}_shadow?schema=community
       ALLOW_INSECURE_DEV_TOKENS: '${ALLOW_INSECURE_DEV_TOKENS:-false}'
+      FEATURE_PRAYER_REQUESTS_ENABLED: '${FEATURE_PRAYER_REQUESTS_ENABLED:-true}'
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       JWT_ISSUER: ${JWT_ISSUER:-identity}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-molitva-api}

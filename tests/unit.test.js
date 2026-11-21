@@ -15,7 +15,7 @@ const { bearerToken } = require('../src/middleware/identity-callback-auth');
 const { assertSafePayload, envelope } = require('../src/integrations/event-publisher');
 const { parseEnvelope } = require('../src/integrations/identity-event-consumer');
 const { detectMime, uploadInput } = require('../src/services/attachments-service');
-const { churchCommunityDefaults, communityCreationMode } = require('../src/services/groups-service');
+const { communityCreationMode } = require('../src/services/groups-service');
 const {
   canManageSettings,
   canPublish,
@@ -85,10 +85,7 @@ test('all active legacy account kinds or an explicit permission can create commu
     accountStatus: 'ACTIVE',
     permissions: new Set(permissions),
   });
-  assert.equal(
-    communityCreationMode(auth(), { accountKind: 'CHURCH', reviewStatus: 'APPROVED' }),
-    'CHURCH_SELF_SERVICE',
-  );
+  assert.equal(communityCreationMode(auth(), { accountKind: 'CHURCH', reviewStatus: 'APPROVED' }), 'USER_SELF_SERVICE');
   assert.equal(communityCreationMode(auth(), { accountKind: 'CLERGY', reviewStatus: 'APPROVED' }), 'USER_SELF_SERVICE');
   assert.equal(communityCreationMode(auth(), { accountKind: 'CLERGY', reviewStatus: 'PENDING' }), 'USER_SELF_SERVICE');
   assert.equal(
@@ -101,27 +98,6 @@ test('all active legacy account kinds or an explicit permission can create commu
       reviewStatus: 'APPROVED',
     }),
     'USER_SELF_SERVICE',
-  );
-});
-
-test('automatic church community uses church profile details and timezone', () => {
-  assert.deepEqual(
-    churchCommunityDefaults({
-      id: '42',
-      profile: {
-        displayName: 'Аккаунт прихода',
-        churchName: 'Храм святителя Николая',
-        churchAddress: 'Москва, Никольская улица, 1',
-      },
-      preferences: { timezone: 'Europe/Moscow' },
-    }),
-    {
-      ownerUserId: '42',
-      name: 'Храм святителя Николая',
-      description: 'Адрес храма: Москва, Никольская улица, 1',
-      allowComments: true,
-      timezone: 'Europe/Moscow',
-    },
   );
 });
 

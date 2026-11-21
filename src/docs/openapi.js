@@ -123,6 +123,7 @@ const endpointRows = [
   ['post', '/v1/admin/groups/{groupId}/unsuspend', 'Снять приостановку'],
   ['post', '/v1/admin/groups/{groupId}/archive', 'Архивировать группу'],
   ['delete', '/v1/admin/groups/{groupId}', 'Удалить группу'],
+  ['get', '/v1/admin/posts', 'Список скрытых и удалённых публикаций'],
   ['post', '/v1/admin/posts/{postId}/hide', 'Скрыть пост'],
   ['post', '/v1/admin/posts/{postId}/restore', 'Восстановить пост'],
   ['post', '/v1/admin/comments/{commentId}/hide', 'Скрыть комментарий'],

@@ -20,8 +20,13 @@ test('every active legacy account can create a two-type community', () => {
   assert.match(groupsService, /const GROUP_TYPES = \['PUBLIC', 'INVITE_ONLY'\]/);
   assert.match(groupsService, /community\.groups\.create/);
   assert.match(groupsService, /COMMUNITY_CREATOR_REQUIRED/);
-  assert.match(groupsService, /primary[\s\S]*createGroup\(auth\.actorUserId, body\)/);
-  assert.match(groupsService, /ensureChurchCommunity/);
+  assert.match(groupsService, /const created = await createGroup\(auth\.actorUserId, body\)/);
+  assert.doesNotMatch(groupsService, /ensureChurchCommunity/);
+  const ordinaryCreation = groupsService.slice(
+    groupsService.indexOf('async function createGroup'),
+    groupsService.indexOf('async function createChurchGroup'),
+  );
+  assert.doesNotMatch(ordinaryCreation, /churchAccountUserId/);
   assert.match(groupsService, /churchAccountUserId: ownerUserId/);
   assert.match(adminRoute, /community\.groups\.create/);
   assert.match(adminRoute, /community\.groups\.moderate/);
@@ -30,8 +35,10 @@ test('every active legacy account can create a two-type community', () => {
   assert.match(postsService, /changeCommentStatus[\s\S]*isOwner\(context\.member\).*community\.content\.delete_any/s);
   assert.match(
     postsService,
-    /changePostStatus[\s\S]*const canModerate = hasPermission\(auth, 'community\.content\.delete_any'\)/,
+    /changePostStatus[\s\S]*const canDelete = hasPermission\(auth, 'community\.content\.delete_any'\)/,
   );
+  assert.match(postsService, /const canModerate = canDelete \|\| hasPermission\(auth, 'community\.content\.moderate'\)/);
+  assert.match(postsService, /status === 'DELETED' && !canDelete/);
   assert.match(groupModel, /churchAccountUserId\s+BigInt\?\s+@unique/);
 });
 

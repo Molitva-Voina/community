@@ -302,7 +302,7 @@ async function listSupportQueue(query) {
     take: pagination.take,
     include: { members: true, messages: { orderBy: { id: 'desc' }, take: 1 } },
   });
-  return result(rows, pagination.limit);
+  return result(await withMemberProfiles(rows), pagination.limit);
 }
 
 async function getSupportForAdmin(conversationId) {
@@ -315,7 +315,7 @@ async function getSupportForAdmin(conversationId) {
     },
   });
   if (!conversation) throw errors.notFound();
-  return conversation;
+  return withMemberProfiles(conversation);
 }
 
 async function assignSupportConversation(conversationId, auth, assigneeUserId) {

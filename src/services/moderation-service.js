@@ -264,6 +264,18 @@ async function listModerationEvents(query) {
   return result(rows, pagination.limit);
 }
 
+async function listAdminPosts(query) {
+  const pagination = page(query);
+  const status = v.enumValue(query.status ?? 'HIDDEN', 'status', ['HIDDEN', 'DELETED']);
+  const rows = await prisma.post.findMany({
+    where: { status, ...cursorWhere(pagination.cursor) },
+    orderBy: { id: 'desc' },
+    take: pagination.take,
+    include: { group: { select: { id: true, name: true } } },
+  });
+  return result(rows, pagination.limit);
+}
+
 async function listAdminGroups(query) {
   const pagination = page(query);
   const where = { ...cursorWhere(pagination.cursor) };
@@ -343,6 +355,7 @@ module.exports = {
   startReportReview,
   finishReport,
   listModerationEvents,
+  listAdminPosts,
   moderateTarget,
   listAdminGroups,
   getAdminGroup,

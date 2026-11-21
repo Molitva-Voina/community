@@ -43,6 +43,15 @@ router.patch(
   ),
 );
 
+router.get(
+  '/admin/posts',
+  requirePermission('community.content.moderate'),
+  asyncHandler(async (req, res) => {
+    const data = await moderation.listAdminPosts(req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+
 const groupActions = [
   ['post', 'suspend', 'SUSPEND', 'community.groups.moderate'],
   ['post', 'unsuspend', 'UNSUSPEND', 'community.groups.moderate'],

@@ -30,7 +30,7 @@ const aliased = (primaryName, aliasName) => {
 module.exports = {
   features: {
     automaticPrayerSchedules: bool(process.env.FEATURE_AUTOMATIC_PRAYER_SCHEDULES_ENABLED, false),
-    prayerRequests: bool(process.env.FEATURE_PRAYER_REQUESTS_ENABLED, false),
+    prayerRequests: bool(process.env.FEATURE_PRAYER_REQUESTS_ENABLED, true),
     joinRequests: bool(process.env.FEATURE_JOIN_REQUESTS_ENABLED, false),
     reports: bool(process.env.FEATURE_REPORTS_ENABLED, false),
   },

@@ -55,6 +55,17 @@ router.delete(
   ),
 );
 router.post(
+  '/posts/:postId/hide',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await posts.changePostStatus(v.id(req.params.postId, 'postId'), req.auth, 'HIDDEN', req.body?.reason),
+    ),
+  ),
+);
+router.post(
   '/posts/:postId/restore',
   authenticate,
   asyncHandler(async (req, res) =>

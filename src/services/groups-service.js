@@ -32,7 +32,7 @@ const SELF_SERVICE_ACCOUNT_KINDS = new Set(['LAYPERSON', 'CHURCH', 'CLERGY']);
 
 function communityCreationMode(auth, owner) {
   if (SELF_SERVICE_ACCOUNT_KINDS.has(owner?.accountKind)) {
-    return owner.accountKind === 'CHURCH' ? 'CHURCH_SELF_SERVICE' : 'USER_SELF_SERVICE';
+    return 'USER_SELF_SERVICE';
   }
   return hasPermission(auth, 'community.groups.create') ? 'PRIVILEGED' : null;
 }
@@ -291,69 +291,8 @@ async function createCommunity(auth, body) {
   if (!creationMode) {
     throw errors.forbidden('COMMUNITY_CREATOR_REQUIRED', 'Этот тип аккаунта не может создавать сообщества');
   }
-  let created;
-  if (creationMode === 'CHURCH_SELF_SERVICE') {
-    const primary = await prisma.group.findUnique({
-      where: { churchAccountUserId: auth.actorUserId },
-      select: { id: true },
-    });
-    created =
-      primary || body.groupType === 'INVITE_ONLY'
-        ? await createGroup(auth.actorUserId, body)
-        : await createChurchGroup(
-            auth,
-            {
-              ...body,
-              ownerUserId: String(auth.actorUserId),
-            },
-            owner,
-          );
-  } else {
-    created = await createGroup(auth.actorUserId, body);
-  }
+  const created = await createGroup(auth.actorUserId, body);
   return { ...(await getGroup(created.id, auth)), initialInvitation: created.initialInvitation ?? null };
-}
-
-function churchCommunityDefaults(owner) {
-  const churchName = String(owner.profile?.churchName ?? '').trim();
-  const displayName = String(owner.profile?.displayName ?? '').trim();
-  const churchAddress = String(owner.profile?.churchAddress ?? '').trim();
-  return {
-    ownerUserId: String(owner.id),
-    name: (churchName || displayName || `Храм ${owner.id}`).slice(0, 100),
-    description: churchAddress
-      ? `Адрес храма: ${churchAddress}`
-      : `Сообщество ${churchName || displayName || owner.id}`,
-    allowComments: true,
-    timezone: owner.preferences?.timezone || 'Europe/Moscow',
-  };
-}
-
-async function ensureChurchCommunity(ownerUserId) {
-  const owner = await identityClient.verifyUserAvailability(ownerUserId);
-  if (owner.accountKind !== 'CHURCH' || owner.reviewStatus !== 'APPROVED') {
-    throw errors.unprocessable(
-      'CHURCH_OWNER_REQUIRED',
-      'Автоматическое сообщество создаётся только для подтверждённого аккаунта храма',
-    );
-  }
-  const existing = await prisma.group.findUnique({
-    where: { churchAccountUserId: ownerUserId },
-    select: { id: true },
-  });
-  if (existing) return { groupId: String(existing.id), created: false };
-  try {
-    const created = await createChurchGroup({ actorUserId: ownerUserId }, churchCommunityDefaults(owner), owner);
-    return { groupId: String(created.id), created: true };
-  } catch (error) {
-    if (error?.code !== 'P2002') throw error;
-    const raced = await prisma.group.findUnique({
-      where: { churchAccountUserId: ownerUserId },
-      select: { id: true },
-    });
-    if (!raced) throw error;
-    return { groupId: String(raced.id), created: false };
-  }
 }
 
 async function updateGroup(groupId, auth, body) {
@@ -1039,8 +978,6 @@ module.exports = {
   createCommunity,
   createGroup,
   createChurchGroup,
-  churchCommunityDefaults,
-  ensureChurchCommunity,
   updateGroup,
   updateGroupSettings,
   updateGroupTimezoneByAdmin,
