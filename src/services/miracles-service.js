@@ -118,15 +118,31 @@ async function listMine(auth, query) {
 async function create(auth, body) {
   const input = normalizeCreate(body);
   const author = await identityClient.verifyUserAvailability(auth.actorUserId);
-  const row = await prisma.miracle.create({
-    data: {
-      authorUserId: auth.actorUserId,
-      ...input,
-      status: 'PENDING',
-      trustedAuthor: false,
-      authorAccountKind: author.accountKind,
-      publishedAt: null,
-    },
+  const trustedAuthor = isTrustedAuthor(author);
+  const row = await prisma.$transaction(async (tx) => {
+    const created = await tx.miracle.create({
+      data: {
+        authorUserId: auth.actorUserId,
+        ...input,
+        status: trustedAuthor ? 'PUBLISHED' : 'PENDING',
+        trustedAuthor,
+        authorAccountKind: author.accountKind,
+        publishedAt: trustedAuthor ? new Date() : null,
+      },
+    });
+    if (trustedAuthor) {
+      await tx.moderationEvent.create({
+        data: {
+          targetType: 'MIRACLE',
+          targetId: created.id,
+          actorUserId: auth.actorUserId,
+          action: 'APPROVE_MIRACLE',
+          reason: 'Автопубликация подтверждённого храма или священнослужителя',
+          metadata: { source: 'trusted-author-auto-publish' },
+        },
+      });
+    }
+    return created;
   });
   const profile = {
     id: String(auth.actorUserId),
