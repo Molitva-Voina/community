@@ -1,6 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const prisma = require('../config/prisma');
 const v = require('../utils/validation');
+const { moderateUserText } = require('../utils/user-text');
 const { errors } = require('../errors/app-error');
 const { page, result } = require('../utils/pagination');
 const { requireGroupVisible, requirePrayerRequestModerator } = require('./access');
@@ -19,7 +20,7 @@ function normalizeCreate(body) {
   const customText =
     body.customText == null || body.customText.trim?.() === ''
       ? null
-      : v.string(body.customText, 'customText', { min: 10, max: 2000 });
+      : moderateUserText(v.string(body.customText, 'customText', { min: 10, max: 2000 }), 'customText');
   if ((topicId == null) === (customText == null)) {
     v.fail('body', 'Выберите готовую тему или напишите своё прошение');
   }

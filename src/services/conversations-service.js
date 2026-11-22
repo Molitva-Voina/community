@@ -1,6 +1,7 @@
 const prisma = require('../config/prisma');
 const { errors } = require('../errors/app-error');
 const v = require('../utils/validation');
+const { moderateUserText } = require('../utils/user-text');
 const { page, result } = require('../utils/pagination');
 const { requireConversationMember } = require('./access');
 const { hasPermission } = require('../middleware/auth');
@@ -123,7 +124,7 @@ async function sendMessage(conversationId, auth, body, options = {}) {
     : (await requireConversationMember(prisma, conversationId, auth.actorUserId)).conversation;
   if (!member || (options.type && member.conversationType !== options.type) || member.status === 'CLOSED')
     throw errors.notFound();
-  const text = v.string(body.body, 'body', { min: 1, max: 10000 });
+  const text = moderateUserText(v.string(body.body, 'body', { min: 1, max: 10000 }), 'body');
   const message = await prisma.$transaction(async (tx) => {
     if (options.agent) {
       await tx.conversationMember.upsert({
@@ -151,7 +152,7 @@ async function editMessage(messageId, auth, body) {
   await requireConversationMember(prisma, message.conversationId, auth.actorUserId);
   return prisma.message.update({
     where: { id: messageId },
-    data: { body: v.string(body.body, 'body', { min: 1, max: 10000 }), editedAt: new Date() },
+    data: { body: moderateUserText(v.string(body.body, 'body', { min: 1, max: 10000 }), 'body'), editedAt: new Date() },
   });
 }
 
@@ -207,8 +208,8 @@ async function muteConversation(conversationId, actorUserId, mutedUntil) {
 
 async function createSupportConversation(auth, body) {
   v.object(body);
-  const title = v.string(body.title, 'title', { min: 1, max: 200 });
-  const initialBody = v.string(body.body, 'body', { min: 1, max: 10000 });
+  const title = moderateUserText(v.string(body.title, 'title', { min: 1, max: 200 }), 'title');
+  const initialBody = moderateUserText(v.string(body.body, 'body', { min: 1, max: 10000 }), 'body');
   const conversation = await prisma.$transaction(async (tx) => {
     const created = await tx.conversation.create({
       data: { conversationType: 'SUPPORT', createdByUserId: auth.actorUserId, title },

@@ -1,6 +1,7 @@
 const prisma = require('../config/prisma');
 const { errors } = require('../errors/app-error');
 const v = require('../utils/validation');
+const { moderateUserText } = require('../utils/user-text');
 const { page, result } = require('../utils/pagination');
 const { isOwner, requireGroupVisible, requireGroupMember, requireGroupOwner } = require('./access');
 const { hasPermission } = require('../middleware/auth');
@@ -107,8 +108,8 @@ async function createPost(groupId, auth, body) {
       data: {
         groupId,
         authorUserId: auth.actorUserId,
-        title: v.string(body.title, 'title', { min: 1, max: 200 }),
-        body: v.string(body.body, 'body', { min: 1, max: 50000 }),
+        title: moderateUserText(v.string(body.title, 'title', { min: 1, max: 200 }), 'title'),
+        body: moderateUserText(v.string(body.body, 'body', { min: 1, max: 50000 }), 'body'),
       },
     });
     await eventPublisher.record(tx, 'community.post.published.v1', {
@@ -124,8 +125,8 @@ async function updatePost(postId, auth, body) {
   const post = await prisma.post.findUnique({ where: { id: postId } });
   if (!post || post.authorUserId !== auth.actorUserId || post.status !== 'PUBLISHED') throw errors.notFound();
   const data = { editedAt: new Date() };
-  if ('title' in body) data.title = v.string(body.title, 'title', { min: 1, max: 200 });
-  if ('body' in body) data.body = v.string(body.body, 'body', { min: 1, max: 50000 });
+  if ('title' in body) data.title = moderateUserText(v.string(body.title, 'title', { min: 1, max: 200 }), 'title');
+  if ('body' in body) data.body = moderateUserText(v.string(body.body, 'body', { min: 1, max: 50000 }), 'body');
   if (Object.keys(data).length === 1) throw errors.badRequest('EMPTY_UPDATE', 'Нет полей для изменения');
   return prisma.post.update({ where: { id: postId }, data });
 }
@@ -208,6 +209,7 @@ async function listComments(postId, auth, query) {
 
 async function createComment(postId, auth, body) {
   v.object(body);
+  if (body.website) throw errors.unprocessable('BOT_DETECTED', 'Запрос отклонён');
   const post = await prisma.post.findUnique({ where: { id: postId }, include: { group: true } });
   if (
     !post ||
@@ -220,7 +222,7 @@ async function createComment(postId, auth, body) {
   await requireGroupMember(prisma, post.groupId, auth);
   return prisma.$transaction(async (tx) => {
     const comment = await tx.postComment.create({
-      data: { postId, authorUserId: auth.actorUserId, body: v.string(body.body, 'body', { min: 1, max: 5000 }) },
+      data: { postId, authorUserId: auth.actorUserId, body: moderateUserText(v.string(body.body, 'body', { min: 1, max: 5000 }), 'body') },
     });
     await eventPublisher.record(tx, 'community.comment.created', {
       commentId: String(comment.id),
@@ -237,7 +239,7 @@ async function updateComment(commentId, auth, body) {
   if (!comment || comment.authorUserId !== auth.actorUserId || comment.status !== 'PUBLISHED') throw errors.notFound();
   return prisma.postComment.update({
     where: { id: commentId },
-    data: { body: v.string(body.body, 'body', { min: 1, max: 5000 }), editedAt: new Date() },
+    data: { body: moderateUserText(v.string(body.body, 'body', { min: 1, max: 5000 }), 'body'), editedAt: new Date() },
   });
 }
 

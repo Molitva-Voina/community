@@ -8,6 +8,7 @@ const {
   isActive,
   isOwner,
   requireGroupManager,
+  requireGroupMember,
   requireGroupOwner,
   requireGroupSettingsManager,
 } = require('./access');
@@ -17,6 +18,7 @@ const attachments = require('./attachments-service');
 const { hasPermission } = require('../middleware/auth');
 const settings = require('../config/settings');
 const { encryptInvitationToken, decryptInvitationToken } = require('../utils/invitation-token');
+const { moderateUserText } = require('../utils/user-text');
 const {
   PUBLIC_GROUP_SELECT,
   groupVisibilityWhere,
@@ -57,6 +59,20 @@ async function createInitialInvitation(tx, groupId, actorUserId) {
     maxUses: invitation.maxUses,
     useCount: invitation.useCount,
     expiresAt: invitation.expiresAt,
+  };
+}
+
+async function getPrayerReviewAccess(groupId, auth) {
+  await requireGroupMember(prisma, groupId, auth);
+  const actor = await identityClient.verifyUserAvailability(auth.actorUserId);
+  const accountKind = String(actor.accountKind || '').toUpperCase();
+  const reviewStatus = String(actor.reviewStatus || 'NOT_REQUIRED').toUpperCase();
+  return {
+    allowed:
+      ['CHURCH', 'CLERGY'].includes(accountKind) &&
+      reviewStatus === 'APPROVED',
+    accountKind,
+    reviewStatus,
   };
 }
 
@@ -196,9 +212,10 @@ async function getGroup(groupId, auth) {
 
 async function createGroup(actorUserId, body) {
   v.object(body);
+  if (body.website) throw errors.unprocessable('BOT_DETECTED', 'Запрос отклонён');
   const data = {
-    name: v.string(body.name, 'name', { min: 1, max: 100 }),
-    description: v.string(body.description, 'description', { min: 1, max: 5000 }),
+    name: moderateUserText(v.string(body.name, 'name', { min: 1, max: 100 }), 'name'),
+    description: moderateUserText(v.string(body.description, 'description', { min: 1, max: 5000 }), 'description'),
     groupType: v.enumValue(body.groupType ?? 'PUBLIC', 'groupType', GROUP_TYPES),
     allowComments: body.allowComments == null ? true : v.boolean(body.allowComments, 'allowComments'),
     createdByUserId: actorUserId,
@@ -231,6 +248,7 @@ async function createGroup(actorUserId, body) {
 
 async function createChurchGroup(auth, body, verifiedOwner = null) {
   v.object(body);
+  if (body.website) throw errors.unprocessable('BOT_DETECTED', 'Запрос отклонён');
   const ownerUserId = v.id(body.ownerUserId, 'ownerUserId');
   const timezone = v.timezone(body.timezone);
   const owner = verifiedOwner ?? (await identityClient.verifyUserAvailability(ownerUserId));
@@ -252,8 +270,8 @@ async function createChurchGroup(auth, body, verifiedOwner = null) {
     throw errors.conflict('CHURCH_COMMUNITY_EXISTS', 'К аккаунту храма уже привязано сообщество');
   }
   const data = {
-    name: v.string(body.name, 'name', { min: 1, max: 100 }),
-    description: v.string(body.description, 'description', { min: 1, max: 5000 }),
+    name: moderateUserText(v.string(body.name, 'name', { min: 1, max: 100 }), 'name'),
+    description: moderateUserText(v.string(body.description, 'description', { min: 1, max: 5000 }), 'description'),
     groupType: 'PUBLIC',
     allowComments: body.allowComments == null ? true : v.boolean(body.allowComments, 'allowComments'),
     createdByUserId: auth.actorUserId,
@@ -299,8 +317,8 @@ async function updateGroup(groupId, auth, body) {
   v.object(body);
   const { group } = await requireGroupOwner(prisma, groupId, auth);
   const data = {};
-  if ('name' in body) data.name = v.string(body.name, 'name', { min: 1, max: 100 });
-  if ('description' in body) data.description = v.string(body.description, 'description', { min: 1, max: 5000 });
+  if ('name' in body) data.name = moderateUserText(v.string(body.name, 'name', { min: 1, max: 100 }), 'name');
+  if ('description' in body) data.description = moderateUserText(v.string(body.description, 'description', { min: 1, max: 5000 }), 'description');
   if ('groupType' in body) data.groupType = v.enumValue(body.groupType, 'groupType', GROUP_TYPES);
   if ('allowComments' in body) data.allowComments = v.boolean(body.allowComments, 'allowComments');
   if ('timezone' in body) {
@@ -983,6 +1001,7 @@ module.exports = {
   updateGroupTimezoneByAdmin,
   changeGroupStatus,
   getMembership,
+  getPrayerReviewAccess,
   joinGroup,
   leaveGroup,
   listMembers,

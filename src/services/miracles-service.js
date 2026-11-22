@@ -1,5 +1,6 @@
 const prisma = require('../config/prisma');
 const v = require('../utils/validation');
+const { moderateUserText } = require('../utils/user-text');
 const { errors } = require('../errors/app-error');
 const { page, result } = require('../utils/pagination');
 const identityClient = require('../integrations/identity-client');
@@ -19,8 +20,8 @@ function normalizeCreate(body) {
   v.object(body);
   exact(body, new Set(['title', 'body']));
   return {
-    title: v.string(body.title, 'title', { min: 5, max: 180 }),
-    body: v.string(body.body, 'body', { min: 30, max: 10000 }),
+    title: moderateUserText(v.string(body.title, 'title', { min: 5, max: 180 }), 'title'),
+    body: moderateUserText(v.string(body.body, 'body', { min: 30, max: 10000 }), 'body'),
   };
 }
 

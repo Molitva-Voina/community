@@ -376,7 +376,11 @@ test('rate limit classifies only anonymous public reads and search separately', 
   assert.equal(rateLimit.classify({ method: 'POST', path: '/groups', auth: null, query: {} }), null);
   assert.equal(
     rateLimit.classify({ method: 'POST', path: '/groups', auth: { accountStatus: 'ACTIVE' }, query: {} }),
-    'write',
+    'community-create',
+  );
+  assert.equal(
+    rateLimit.classify({ method: 'POST', path: '/posts/1/comments', auth: { accountStatus: 'ACTIVE' }, query: {} }),
+    'comment',
   );
 });
 

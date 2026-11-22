@@ -14,6 +14,8 @@ const PUBLIC_READ_PATHS = [
 ];
 
 function classify(req) {
+  if (req.method === 'POST' && req.path === '/groups' && isActiveAuth(req.auth)) return 'community-create';
+  if (req.method === 'POST' && /\/comments$/.test(req.path) && isActiveAuth(req.auth)) return 'comment';
   if (!['GET', 'HEAD'].includes(req.method)) return isActiveAuth(req.auth) ? 'write' : null;
   if (isActiveAuth(req.auth)) return null;
   if (!PUBLIC_READ_PATHS.some((pattern) => pattern.test(req.path))) return null;
@@ -22,13 +24,15 @@ function classify(req) {
 }
 
 function limitFor(kind) {
+  if (kind === 'community-create') return 3;
+  if (kind === 'comment') return 10;
   if (kind === 'search') return settings.rateLimit.maxPublicSearches;
   if (kind === 'public-read') return settings.rateLimit.maxPublicReads;
   return settings.rateLimit.maxWrites;
 }
 
 function bucketKey(req, kind) {
-  if (kind === 'write') return `${kind}:u:${req.auth.actorUserId}`;
+  if (['write', 'community-create', 'comment'].includes(kind)) return `${kind}:u:${req.auth.actorUserId}`;
   return `${kind}:ip:${req.ip ?? req.socket?.remoteAddress ?? 'unknown'}`;
 }
 
@@ -54,8 +58,9 @@ async function rateLimit(req, res, next) {
   const kind = classify(req);
   if (!kind) return next();
   const now = Date.now();
-  const windowStart = Math.floor(now / settings.rateLimit.windowMs) * settings.rateLimit.windowMs;
-  const expiresAt = windowStart + settings.rateLimit.windowMs;
+  const windowMs = kind === 'community-create' ? 24 * 60 * 60 * 1000 : settings.rateLimit.windowMs;
+  const windowStart = Math.floor(now / windowMs) * windowMs;
+  const expiresAt = windowStart + windowMs;
   const key = bucketKey(req, kind);
   try {
     const count =

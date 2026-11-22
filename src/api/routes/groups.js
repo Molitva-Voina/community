@@ -274,6 +274,13 @@ router.get(
     ok(res, req, await groups.getMembership(v.id(req.params.groupId, 'groupId'), req.auth.actorUserId)),
   ),
 );
+router.get(
+  '/groups/:groupId/prayer-review-access',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await groups.getPrayerReviewAccess(v.id(req.params.groupId, 'groupId'), req.auth)),
+  ),
+);
 router.post(
   '/groups/:groupId/join',
   authenticate,
