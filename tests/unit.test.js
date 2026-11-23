@@ -244,6 +244,12 @@ test('miracle JSON import validates a bounded editorial batch', () => {
   );
   assert.throws(() => normalizeMiracleImport({ items: [] }));
   assert.throws(() => normalizeMiracleImport({ items: [{ title: 'Мало', body: 'Слишком коротко' }] }));
+  assert.doesNotThrow(() => normalizeMiracleImport({
+    items: Array.from({ length: 325 }, (_, index) => ({
+      title: `Свидетельство номер ${index + 1}`,
+      body: 'Подготовленный редакцией текст свидетельства о чудесной помощи в годы войны.',
+    })),
+  }));
 });
 
 test('only an active owner or explicitly appointed author can publish', async () => {

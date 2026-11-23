@@ -30,19 +30,19 @@ function normalizeImport(body) {
   exact(body, new Set(['sourceFilename', 'items']));
   const sourceFilename =
     body.sourceFilename == null ? null : v.string(body.sourceFilename, 'sourceFilename', { min: 1, max: 255 });
-  if (!Array.isArray(body.items) || !body.items.length || body.items.length > 200) {
-    v.fail('items', 'Ожидается от 1 до 200 чудотворений');
+  if (!Array.isArray(body.items) || !body.items.length || body.items.length > 500) {
+    v.fail('items', 'Ожидается от 1 до 500 чудотворений');
   }
   const items = body.items.map((raw, index) => {
     v.object(raw, `items[${index}]`);
     exact(raw, new Set(['title', 'body']));
     return {
       title: v.string(raw.title, `items[${index}].title`, { min: 5, max: 180 }),
-      body: v.string(raw.body, `items[${index}].body`, { min: 30, max: 10000 }),
+      body: v.string(raw.body, `items[${index}].body`, { min: 30, max: 50000 }),
     };
   });
   const totalSize = items.reduce((sum, item) => sum + item.title.length + item.body.length, 0);
-  if (totalSize > 900_000) throw errors.payloadTooLarge();
+  if (totalSize > 3_000_000) throw errors.payloadTooLarge();
   return { sourceFilename, items };
 }
 
@@ -71,8 +71,11 @@ function publicDto(row, profiles = new Map()) {
     body: row.body,
     status: row.status,
     trustedAuthor: row.trustedAuthor,
+    publishedByPlatform: Boolean(row.publishedByPlatform),
     authorAccountKind: row.authorAccountKind ?? null,
-    author: profiles.get(String(row.authorUserId)) ?? neutralProfile(row.authorUserId),
+    author: row.publishedByPlatform
+      ? { id: String(row.authorUserId), displayName: 'Молитва Воина', avatarUrl: null }
+      : profiles.get(String(row.authorUserId)) ?? neutralProfile(row.authorUserId),
     publishedAt: row.publishedAt,
     createdAt: row.createdAt,
   };
@@ -225,6 +228,7 @@ async function importPublished(auth, body) {
           ...item,
           status: 'PUBLISHED',
           trustedAuthor: false,
+          publishedByPlatform: true,
           authorAccountKind: null,
           publishedAt: now,
           moderatedByUserId: auth.actorUserId,

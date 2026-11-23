@@ -743,6 +743,7 @@ module.exports = {
           'body',
           'status',
           'trustedAuthor',
+          'publishedByPlatform',
           'authorAccountKind',
           'author',
           'publishedAt',
@@ -751,9 +752,10 @@ module.exports = {
         properties: {
           id: { type: 'string', pattern: '^[1-9][0-9]*$' },
           title: { type: 'string', minLength: 5, maxLength: 180 },
-          body: { type: 'string', minLength: 30, maxLength: 10000 },
+          body: { type: 'string', minLength: 30, maxLength: 50000 },
           status: { enum: ['PENDING', 'PUBLISHED', 'REJECTED'], description: 'В публичной выдаче всегда PUBLISHED' },
           trustedAuthor: { type: 'boolean' },
+          publishedByPlatform: { type: 'boolean', description: 'Материал опубликован редакцией площадки' },
           authorAccountKind: { type: ['string', 'null'], enum: ['LAYPERSON', 'CLERGY', 'CHURCH', null] },
           author: { $ref: '#/components/schemas/PublicProfile' },
           publishedAt: { type: ['string', 'null'], format: 'date-time' },
@@ -797,8 +799,16 @@ module.exports = {
           items: {
             type: 'array',
             minItems: 1,
-            maxItems: 200,
-            items: { $ref: '#/components/schemas/MiracleCreateRequest' },
+            maxItems: 500,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['title', 'body'],
+              properties: {
+                title: { type: 'string', minLength: 5, maxLength: 180 },
+                body: { type: 'string', minLength: 30, maxLength: 50000 },
+              },
+            },
           },
         },
       },
