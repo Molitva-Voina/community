@@ -44,8 +44,8 @@ app.use(
       return callback(error);
     },
     credentials: true,
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-ID', 'Idempotency-Key'],
-    exposedHeaders: ['X-Request-ID'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Guest-Session-ID', 'X-Request-ID', 'Idempotency-Key'],
+    exposedHeaders: ['X-Request-ID', 'Retry-After'],
   }),
 );
 app.get('/health', (req, res) => res.json(success(req, { status: 'ok' })));

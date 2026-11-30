@@ -18,7 +18,8 @@ const errors = {
   payloadTooLarge: () => new AppError(413, 'PAYLOAD_TOO_LARGE', 'Размер запроса превышает лимит'),
   unprocessable: (code = 'VALIDATION_FAILED', message = 'Ошибка валидации', details) =>
     new AppError(422, code, message, details),
-  tooMany: () => new AppError(429, 'RATE_LIMIT_EXCEEDED', 'Слишком много запросов'),
+  tooMany: (code = 'RATE_LIMIT_EXCEEDED', message = 'Слишком много запросов') =>
+    new AppError(429, code, message),
   unavailable: (code = 'DEPENDENCY_UNAVAILABLE', message = 'Сервис временно недоступен') =>
     new AppError(503, code, message),
 };

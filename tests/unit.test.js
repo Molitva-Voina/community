@@ -371,13 +371,13 @@ test('private prayer request fallback profile is exported and JSON-safe', () => 
   assert.doesNotThrow(() => JSON.stringify(toJsonSafe(policy.neutralProfile(42n))));
 });
 
-test('rate limit classifies only anonymous public reads and search separately', () => {
+test('rate limit separates guest reads, search and authenticated reads', () => {
   assert.equal(rateLimit.classify({ method: 'GET', path: '/feed', auth: null, query: {} }), 'public-read');
   assert.equal(rateLimit.classify({ method: 'GET', path: '/groups', auth: null, query: { q: 'молитва' } }), 'search');
-  assert.equal(rateLimit.classify({ method: 'GET', path: '/groups/1/members', auth: null, query: {} }), null);
+  assert.equal(rateLimit.classify({ method: 'GET', path: '/groups/1/members', auth: null, query: {} }), 'public-read');
   assert.equal(
     rateLimit.classify({ method: 'GET', path: '/feed', auth: { accountStatus: 'ACTIVE' }, query: {} }),
-    null,
+    'authenticated-read',
   );
   assert.equal(rateLimit.classify({ method: 'POST', path: '/groups', auth: null, query: {} }), null);
   assert.equal(
@@ -388,6 +388,20 @@ test('rate limit classifies only anonymous public reads and search separately', 
     rateLimit.classify({ method: 'POST', path: '/posts/1/comments', auth: { accountStatus: 'ACTIVE' }, query: {} }),
     'comment',
   );
+});
+
+test('guest rate limit uses browser session plus a broad IP bucket', () => {
+  const headers = { 'x-guest-session-id': '755d0b4a-2c2f-4ad4-8c15-a17f78b97240' };
+  const req = { method: 'GET', path: '/feed', auth: null, query: {}, ip: '192.0.2.4', headers };
+  assert.deepEqual(rateLimit.descriptors(req, 'public-read'), [
+    { key: 'public-read:g:755d0b4a-2c2f-4ad4-8c15-a17f78b97240', limit: 90 },
+    { key: 'public-read:ip:192.0.2.4', limit: 600 },
+  ]);
+  assert.deepEqual(rateLimit.descriptors(req, 'search'), [
+    { key: 'public-read:g:755d0b4a-2c2f-4ad4-8c15-a17f78b97240', limit: 90 },
+    { key: 'search:g:755d0b4a-2c2f-4ad4-8c15-a17f78b97240', limit: 20 },
+    { key: 'public-read:ip:192.0.2.4', limit: 600 },
+  ]);
 });
 
 test('guest read limiter returns 429 with Retry-After', async () => {
@@ -406,6 +420,7 @@ test('guest read limiter returns 429 with Retry-After', async () => {
     assert.equal(await invoke(), undefined);
     const error = await invoke();
     assert.equal(error.statusCode, 429);
+    assert.equal(error.code, 'PUBLIC_READ_RATE_LIMIT_EXCEEDED');
     assert.ok(Number(headers['Retry-After']) >= 1);
   } finally {
     settings.rateLimit.backend = previous.backend;

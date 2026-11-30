@@ -186,8 +186,10 @@ module.exports = {
   rateLimit: {
     windowMs: int(process.env.RATE_LIMIT_WINDOW_MS, 60000, 1000),
     maxWrites: int(process.env.RATE_LIMIT_MAX_WRITES, 60, 1),
-    maxPublicReads: int(process.env.RATE_LIMIT_MAX_PUBLIC_READS, 300, 1),
-    maxPublicSearches: int(process.env.RATE_LIMIT_MAX_PUBLIC_SEARCHES, 60, 1),
+    maxPublicReads: int(process.env.RATE_LIMIT_MAX_PUBLIC_READS, 90, 1),
+    maxPublicIpReads: int(process.env.RATE_LIMIT_MAX_PUBLIC_IP_READS, 600, 1),
+    maxPublicSearches: int(process.env.RATE_LIMIT_MAX_PUBLIC_SEARCHES, 20, 1),
+    maxAuthenticatedReads: int(process.env.RATE_LIMIT_MAX_AUTHENTICATED_READS, 300, 1),
     backend:
       process.env.RATE_LIMIT_BACKEND ??
       ((process.env.NODE_ENV ?? 'development') === 'production' ? 'database' : 'memory'),

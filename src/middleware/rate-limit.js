@@ -4,21 +4,13 @@ const { errors } = require('../errors/app-error');
 const { isActiveAuth } = require('../services/public-content-policy');
 
 const buckets = new Map();
-const PUBLIC_READ_PATHS = [
-  /^\/groups$/,
-  /^\/groups\/[1-9]\d*$/,
-  /^\/feed$/,
-  /^\/groups\/[1-9]\d*\/posts$/,
-  /^\/posts\/[1-9]\d*$/,
-  /^\/posts\/[1-9]\d*\/comments$/,
-];
+const GUEST_SESSION_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function classify(req) {
   if (req.method === 'POST' && req.path === '/groups' && isActiveAuth(req.auth)) return 'community-create';
   if (req.method === 'POST' && /\/comments$/.test(req.path) && isActiveAuth(req.auth)) return 'comment';
   if (!['GET', 'HEAD'].includes(req.method)) return isActiveAuth(req.auth) ? 'write' : null;
-  if (isActiveAuth(req.auth)) return null;
-  if (!PUBLIC_READ_PATHS.some((pattern) => pattern.test(req.path))) return null;
+  if (isActiveAuth(req.auth)) return 'authenticated-read';
   if (req.path === '/groups' && typeof req.query.q === 'string' && req.query.q.trim()) return 'search';
   return 'public-read';
 }
@@ -28,12 +20,35 @@ function limitFor(kind) {
   if (kind === 'comment') return 10;
   if (kind === 'search') return settings.rateLimit.maxPublicSearches;
   if (kind === 'public-read') return settings.rateLimit.maxPublicReads;
+  if (kind === 'authenticated-read') return settings.rateLimit.maxAuthenticatedReads;
   return settings.rateLimit.maxWrites;
+}
+
+function ipAddress(req) {
+  return req.ip ?? req.socket?.remoteAddress ?? 'unknown';
+}
+
+function guestSession(req) {
+  const candidate = req.get?.('x-guest-session-id') ?? req.headers?.['x-guest-session-id'];
+  return typeof candidate === 'string' && GUEST_SESSION_PATTERN.test(candidate) ? candidate.toLowerCase() : null;
 }
 
 function bucketKey(req, kind) {
   if (['write', 'community-create', 'comment'].includes(kind)) return `${kind}:u:${req.auth.actorUserId}`;
-  return `${kind}:ip:${req.ip ?? req.socket?.remoteAddress ?? 'unknown'}`;
+  if (kind === 'authenticated-read') return `${kind}:u:${req.auth.actorUserId}`;
+  return `${kind}:g:${guestSession(req) ?? `ip:${ipAddress(req)}`}`;
+}
+
+function descriptors(req, kind) {
+  if (!['public-read', 'search'].includes(kind)) return [{ key: bucketKey(req, kind), limit: limitFor(kind) }];
+  const discriminator = guestSession(req) ?? `ip:${ipAddress(req)}`;
+  return [
+    { key: `public-read:g:${discriminator}`, limit: settings.rateLimit.maxPublicReads },
+    ...(kind === 'search'
+      ? [{ key: `search:g:${discriminator}`, limit: settings.rateLimit.maxPublicSearches }]
+      : []),
+    { key: `public-read:ip:${ipAddress(req)}`, limit: settings.rateLimit.maxPublicIpReads },
+  ];
 }
 
 function consumeMemory(key, windowStart, expiresAt) {
@@ -61,15 +76,20 @@ async function rateLimit(req, res, next) {
   const windowMs = kind === 'community-create' ? 24 * 60 * 60 * 1000 : settings.rateLimit.windowMs;
   const windowStart = Math.floor(now / windowMs) * windowMs;
   const expiresAt = windowStart + windowMs;
-  const key = bucketKey(req, kind);
   try {
-    const count =
-      settings.rateLimit.backend === 'database'
-        ? await consumeDatabase(key, windowStart, expiresAt)
-        : consumeMemory(key, windowStart, expiresAt);
-    if (count > limitFor(kind)) {
-      res.set('Retry-After', String(Math.max(1, Math.ceil((expiresAt - now) / 1000))));
-      return next(errors.tooMany());
+    for (const descriptor of descriptors(req, kind)) {
+      const count =
+        settings.rateLimit.backend === 'database'
+          ? await consumeDatabase(descriptor.key, windowStart, expiresAt)
+          : consumeMemory(descriptor.key, windowStart, expiresAt);
+      if (count > descriptor.limit) {
+        res.set('Retry-After', String(Math.max(1, Math.ceil((expiresAt - now) / 1000))));
+        const publicRead = ['public-read', 'search'].includes(kind);
+        return next(errors.tooMany(
+          publicRead ? 'PUBLIC_READ_RATE_LIMIT_EXCEEDED' : 'RATE_LIMIT_EXCEEDED',
+          publicRead ? 'Лимит просмотра исчерпан' : 'Слишком много запросов',
+        ));
+      }
     }
     return next();
   } catch (error) {
@@ -81,3 +101,5 @@ async function rateLimit(req, res, next) {
 module.exports = rateLimit;
 module.exports.classify = classify;
 module.exports.bucketKey = bucketKey;
+module.exports.descriptors = descriptors;
+module.exports.guestSession = guestSession;
