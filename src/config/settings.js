@@ -28,8 +28,9 @@ const aliased = (primaryName, aliasName) => {
 };
 
 module.exports = {
+  contentBaseUrl: process.env.CONTENT_BASE_URL || 'http://content:3002',
   features: {
-    automaticPrayerSchedules: bool(process.env.FEATURE_AUTOMATIC_PRAYER_SCHEDULES_ENABLED, false),
+    automaticPrayerSchedules: bool(process.env.FEATURE_AUTOMATIC_PRAYER_SCHEDULES_ENABLED, true),
     prayerRequests: bool(process.env.FEATURE_PRAYER_REQUESTS_ENABLED, true),
     joinRequests: bool(process.env.FEATURE_JOIN_REQUESTS_ENABLED, false),
     reports: bool(process.env.FEATURE_REPORTS_ENABLED, false),
@@ -115,6 +116,8 @@ module.exports = {
     identitySubject: process.env.IDENTITY_SERVICE_SUBJECT ?? 'identity',
     privateKey: (process.env.COMMUNITY_SERVICE_PRIVATE_KEY ?? '').replace(/\\n/g, '\n'),
     keyId: process.env.COMMUNITY_SERVICE_KEY_ID ?? '',
+    prayerJwksUrl: process.env.PRAYER_SERVICE_JWKS_URL || 'http://prayer:3003/.well-known/service-jwks.json',
+    prayerSubject: process.env.PRAYER_SERVICE_SUBJECT || 'prayer',
     identityJwksUrl: process.env.IDENTITY_SERVICE_JWKS_URL ?? '',
     ttlSeconds: int(process.env.SERVICE_JWT_TTL_SECONDS, 120, 30),
     maxTtlSeconds: int(process.env.SERVICE_JWT_MAX_TTL_SECONDS, 300, 1),

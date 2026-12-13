@@ -5,6 +5,8 @@ model GroupScheduleWindow {
   startMinute Int      @map("start_minute") @db.SmallInt
   endMinute   Int      @map("end_minute") @db.SmallInt
   label       String?  @db.VarChar(100)
+  prayerTextId BigInt?  @map("prayer_text_id") @db.BigInt
+  prayerName   String?  @map("prayer_name") @db.VarChar(200)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 

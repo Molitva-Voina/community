@@ -192,7 +192,7 @@ test('prayer schedule timezone contract is validated, public and audited', () =>
   assert.doesNotMatch(publicPolicy, /churchAccountUserId:\s*row\.churchAccountUserId/);
 });
 
-test('community weekly schedule is independent from prayer sessions and settings-manager controlled', () => {
+test('community weekly schedule is independent from prayer sessions and controlled by designated schedule editors', () => {
   const model = read('src/api/models/group-schedule-window.prisma');
   const migration = read('src/api/models/migrations/20260918000000_weekly_group_schedule/migration.sql');
   const route = read('src/api/routes/groups.js');
@@ -207,8 +207,8 @@ test('community weekly schedule is independent from prayer sessions and settings
   assert.match(migration, /end_minute" > "start_minute/);
   assert.match(route, /\/groups\/:groupId\/schedule/);
   assert.match(route, /replaceGroupSchedule/);
-  assert.match(service, /requireGroupSettingsManager\(prisma, groupId, auth\)/);
-  assert.match(access, /async function requireGroupSettingsManager/);
+  assert.match(service, /requireGroupScheduleEditor\(prisma, groupId, auth\)/);
+  assert.match(access, /async function requireGroupScheduleEditor/);
   assert.match(service, /Временные диапазоны одного дня не должны пересекаться/);
   assert.doesNotMatch(service, /prayerSession/);
   assert.match(openapi, /GroupWeeklyScheduleReplaceRequest/);
@@ -220,7 +220,8 @@ test('automatic prayer schedule is an explicit group setting exposed to the Pray
   const route = read('src/api/routes/groups.js');
   const schedule = read('src/services/group-schedule-service.js');
   assert.match(groupModel, /autoPrayerSchedule\s+Boolean\s+@default\(false\)/);
-  assert.match(route, /automatic-prayer-schedules/);
+  assert.match(read('src/api/routes/internal.js'), /automatic-prayer-schedules/);
+  assert.doesNotMatch(route, /router.get\(\s*'\/automatic-prayer-schedules'/);
   assert.match(schedule, /async function listAutomaticPrayerSchedules/);
   assert.match(schedule, /autoPrayerSchedule: true/);
 });

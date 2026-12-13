@@ -106,6 +106,9 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       JWT_ISSUER: ${JWT_ISSUER:-identity}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-molitva-api}
+      CONTENT_BASE_URL: ${CONTENT_BASE_URL:-http://content:3002}
+      PRAYER_SERVICE_JWKS_URL: ${PRAYER_SERVICE_JWKS_URL:-http://prayer:3003/.well-known/service-jwks.json}
+      FEATURE_AUTOMATIC_PRAYER_SCHEDULES_ENABLED: ${FEATURE_AUTOMATIC_PRAYER_SCHEDULES_ENABLED:-true}
       IDENTITY_ACCESS_JWKS_URL: ${IDENTITY_ACCESS_JWKS_URL:-http://identity:3000/.well-known/jwks.json}
       IDENTITY_BASE_URL: http://identity:3000
       IDENTITY_SERVICE_TOKEN: '${IDENTITY_SERVICE_TOKEN:-}'

@@ -1,11 +1,25 @@
 const express = require('express');
-const { identityCallbackAuth } = require('../../middleware/identity-callback-auth');
+const { identityCallbackAuth, bearerToken } = require('../../middleware/identity-callback-auth');
 const asyncHandler = require('../../utils/async-handler');
 const identityEvents = require('../../services/identity-events-service');
 const { success } = require('../../utils/json');
 const v = require('../../utils/validation');
 
+const { verifyPrayerServiceToken } = require('../../integrations/service-auth');
+const { listAutomaticPrayerSchedules } = require('../../services/group-schedule-service');
+const { features } = require('../../config/settings');
+const { errors } = require('../../errors/app-error');
+
 const router = express.Router();
+router.get(
+  '/automatic-prayer-schedules',
+  asyncHandler(async (req, res) => {
+    const claims = await verifyPrayerServiceToken(bearerToken(req));
+    if (!claims.scopes.includes('community.schedules.read')) throw errors.forbidden();
+    const groupId = req.query.groupId === undefined ? undefined : v.id(req.query.groupId, 'groupId');
+    res.json(success(req, features.automaticPrayerSchedules ? await listAutomaticPrayerSchedules(groupId) : []));
+  }),
+);
 router.post(
   '/events/identity',
   identityCallbackAuth,

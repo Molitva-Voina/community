@@ -11,6 +11,7 @@ const {
   requireGroupMember,
   requireGroupOwner,
   requireGroupSettingsManager,
+  requireGroupScheduleEditor,
 } = require('./access');
 const identityClient = require('../integrations/identity-client');
 const eventPublisher = require('../integrations/event-publisher');
@@ -126,6 +127,7 @@ async function listPublicGroups(query, auth = null) {
                 canPublish: true,
                 canCreatePrayer: true,
                 canManageSettings: true,
+                canEditSchedule: true,
               },
             },
           }
@@ -157,6 +159,7 @@ async function listMyGroups(actorUserId, query) {
       canPublish: true,
       canCreatePrayer: true,
       canManageSettings: true,
+      canEditSchedule: true,
       group: { select: PUBLIC_GROUP_SELECT },
     },
   });
@@ -167,6 +170,7 @@ async function listMyGroups(actorUserId, query) {
       canPublish: row.canPublish,
       canCreatePrayer: row.canCreatePrayer,
       canManageSettings: row.canManageSettings,
+      canEditSchedule: row.canEditSchedule,
     }),
   );
   return result(normalized, pagination.limit);
@@ -188,6 +192,7 @@ async function getGroup(groupId, auth) {
                 canPublish: true,
                 canCreatePrayer: true,
                 canManageSettings: true,
+                canEditSchedule: true,
               },
               take: 1,
             },
@@ -204,6 +209,7 @@ async function getGroup(groupId, auth) {
           canPublish: group.members[0].canPublish,
           canCreatePrayer: group.members[0].canCreatePrayer,
           canManageSettings: group.members[0].canManageSettings,
+          canEditSchedule: group.members[0].canEditSchedule,
         }
       : null
     : undefined;
@@ -354,7 +360,6 @@ async function updateGroup(groupId, auth, body) {
 
 async function updateGroupSettings(groupId, auth, body) {
   v.object(body);
-  await requireGroupSettingsManager(prisma, groupId, auth);
   const data = {};
   if ('allowComments' in body) data.allowComments = v.boolean(body.allowComments, 'allowComments');
   if ('autoPrayerSchedule' in body) {
@@ -362,16 +367,16 @@ async function updateGroupSettings(groupId, auth, body) {
     data.autoPrayerSchedule = v.boolean(body.autoPrayerSchedule, 'autoPrayerSchedule');
   }
   if (!Object.keys(data).length) throw errors.badRequest('EMPTY_UPDATE', 'Нет настроек для изменения');
-  if (data.autoPrayerSchedule) {
-    const windows = await prisma.groupScheduleWindow.count({ where: { groupId } });
-    if (!windows) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM community.groups WHERE id = ${groupId} FOR UPDATE`;
+    if ('allowComments' in data) await requireGroupSettingsManager(tx, groupId, auth);
+    if ('autoPrayerSchedule' in data) await requireGroupScheduleEditor(tx, groupId, auth);
+    if (data.autoPrayerSchedule && !(await tx.groupScheduleWindow.count({ where: { groupId } }))) {
       throw errors.unprocessable(
         'WEEKLY_SCHEDULE_REQUIRED',
         'Для автоматического запуска добавьте хотя бы один интервал расписания',
       );
     }
-  }
-  return prisma.$transaction(async (tx) => {
     const updated = await tx.group.update({ where: { id: groupId }, data });
     await eventPublisher.record(tx, 'community.group.updated.v1', {
       groupId: String(groupId),
@@ -475,6 +480,7 @@ async function joinGroup(groupId, actorUserId) {
         canPublish: false,
         canCreatePrayer: false,
         canManageSettings: false,
+        canEditSchedule: false,
         joinedAt,
         leftAt: null,
         statusChangedByUserId: actorUserId,
@@ -513,6 +519,7 @@ async function leaveGroup(groupId, actorUserId) {
         canPublish: false,
         canCreatePrayer: false,
         canManageSettings: false,
+        canEditSchedule: false,
         leftAt: new Date(),
         statusChangedByUserId: actorUserId,
       },
@@ -540,7 +547,14 @@ async function listMembers(groupId, auth, query) {
     where: { groupId, status: 'ACTIVE', ...cursorWhere(pagination.cursor, 'userId') },
     orderBy: { userId: 'desc' },
     take: pagination.take,
-    select: { userId: true, role: true, canPublish: true, canCreatePrayer: true, canManageSettings: true },
+    select: {
+      userId: true,
+      role: true,
+      canPublish: true,
+      canCreatePrayer: true,
+      canManageSettings: true,
+      canEditSchedule: true,
+    },
   });
   const cursorRows = rows.map((row) => ({ ...row, id: row.userId }));
   const paged = result(cursorRows, pagination.limit);
@@ -690,6 +704,29 @@ async function changeMemberSettingsPermission(groupId, targetUserId, auth, canMa
   });
 }
 
+async function changeMemberSchedulePermission(groupId, targetUserId, auth, canEditSchedule) {
+  canEditSchedule = v.boolean(canEditSchedule, 'canEditSchedule');
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM community.groups WHERE id = ${groupId} FOR UPDATE`;
+    await requireGroupOwner(tx, groupId, auth);
+    const changed = await tx.groupMember.updateMany({
+      where: { groupId, userId: targetUserId, status: 'ACTIVE', role: { not: 'OWNER' } },
+      data: { canEditSchedule },
+    });
+    if (!changed.count) throw errors.notFound();
+    await tx.groupMemberEvent.create({
+      data: {
+        groupId,
+        memberUserId: targetUserId,
+        actorUserId: auth.actorUserId,
+        action: 'SCHEDULE_PERMISSION_CHANGED',
+        metadata: { canEditSchedule },
+      },
+    });
+    return { canEditSchedule };
+  });
+}
+
 async function changeMemberStatus(groupId, targetUserId, auth, status, reason) {
   const { member: actor } = await requireGroupManager(prisma, groupId, auth);
   const target = await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId, userId: targetUserId } } });
@@ -703,7 +740,7 @@ async function changeMemberStatus(groupId, targetUserId, auth, status, reason) {
       data: {
         status,
         ...(['BLOCKED', 'REMOVED'].includes(status)
-          ? { canPublish: false, canCreatePrayer: false, canManageSettings: false }
+          ? { canPublish: false, canCreatePrayer: false, canManageSettings: false, canEditSchedule: false }
           : {}),
         statusChangedByUserId: auth.actorUserId,
         statusReason: reason,
@@ -747,12 +784,24 @@ async function transferOwnership(groupId, targetUserId, auth, reason) {
   await prisma.$transaction(async (tx) => {
     const changed = await tx.groupMember.updateMany({
       where: { groupId, userId: auth.actorUserId, role: 'OWNER', status: 'ACTIVE' },
-      data: { role: 'MODERATOR', canPublish: false, canCreatePrayer: false, canManageSettings: false },
+      data: {
+        role: 'MODERATOR',
+        canPublish: false,
+        canCreatePrayer: false,
+        canManageSettings: false,
+        canEditSchedule: false,
+      },
     });
     if (changed.count !== 1) throw errors.conflict('STATE_CONFLICT');
     await tx.groupMember.update({
       where: { groupId_userId: { groupId, userId: targetUserId } },
-      data: { role: 'OWNER', canPublish: false, canCreatePrayer: false, canManageSettings: false },
+      data: {
+        role: 'OWNER',
+        canPublish: false,
+        canCreatePrayer: false,
+        canManageSettings: false,
+        canEditSchedule: false,
+      },
     });
     await tx.groupMemberEvent.create({
       data: {
@@ -858,6 +907,7 @@ async function reviewJoinRequest(groupId, requestId, auth, approved, reason) {
           canPublish: false,
           canCreatePrayer: false,
           canManageSettings: false,
+          canEditSchedule: false,
           joinedAt: new Date(),
           leftAt: null,
         },
@@ -963,6 +1013,7 @@ async function acceptInvitation(actorUserId, token) {
         canPublish: false,
         canCreatePrayer: false,
         canManageSettings: false,
+        canEditSchedule: false,
         joinedAt: new Date(),
         leftAt: null,
         invitedByUserId: invitation.createdByUserId,
@@ -1010,6 +1061,7 @@ module.exports = {
   changeMemberPublishing,
   changeMemberPrayerPermission,
   changeMemberSettingsPermission,
+  changeMemberSchedulePermission,
   changeMemberStatus,
   transferOwnership,
   createJoinRequest,

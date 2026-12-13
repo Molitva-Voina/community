@@ -106,6 +106,7 @@ function mapGroup(row, membership = undefined) {
     groupType: row.groupType,
     timezone: row.timezone ?? null,
     allowComments: row.allowComments !== false,
+    autoPrayerSchedule: row.autoPrayerSchedule === true,
     isChurchCommunity: row.churchAccountUserId != null,
     avatarUrl: null,
     coverUrl: null,
@@ -188,6 +189,7 @@ function mapMember(row, profiles = new Map()) {
     canPublish: row.canPublish === true,
     canCreatePrayer: row.canCreatePrayer === true,
     canManageSettings: row.canManageSettings === true,
+    canEditSchedule: row.canEditSchedule === true,
   };
 }
 

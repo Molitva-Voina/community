@@ -2,7 +2,7 @@ const { createPublicKey, verify } = require('node:crypto');
 const settings = require('../config/settings');
 const { errors } = require('../errors/app-error');
 
-let cache = { url: '', expiresAt: 0, keys: [] };
+const keyCaches = new Map();
 
 function decode(value) {
   try {
@@ -15,25 +15,25 @@ function decode(value) {
   }
 }
 
-async function keys(forceRefresh = false) {
-  const url = settings.serviceAuth.identityJwksUrl;
+async function keys(url, forceRefresh = false) {
+  const cache = keyCaches.get(url);
   if (!url) throw errors.unavailable('INTERNAL_AUTH_NOT_CONFIGURED', 'Service JWKS не настроен');
-  if (!forceRefresh && cache.url === url && Date.now() < cache.expiresAt) return cache.keys;
+  if (!forceRefresh && cache && Date.now() < cache.expiresAt) return cache.keys;
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(settings.identity.timeoutMs) });
     if (!response.ok) throw new Error(`JWKS ${response.status}`);
     const value = await response.json();
     if (!Array.isArray(value.keys)) throw new Error('Invalid JWKS');
-    cache = { url, keys: value.keys, expiresAt: Date.now() + settings.auth.jwksTtlMs };
+    keyCaches.set(url, { keys: value.keys, expiresAt: Date.now() + settings.auth.jwksTtlMs });
     return value.keys;
   } catch {
-    throw errors.unavailable('DEPENDENCY_UNAVAILABLE', 'Identity service JWKS временно недоступен');
+    throw errors.unavailable('DEPENDENCY_UNAVAILABLE', 'Сервисные ключи JWT временно недоступны');
   }
 }
 
-async function findKey(kid) {
-  let matches = (await keys()).filter((item) => item?.kid === kid);
-  if (!matches.length) matches = (await keys(true)).filter((item) => item?.kid === kid);
+async function findKey(kid, url) {
+  let matches = (await keys(url)).filter((item) => item?.kid === kid);
+  if (!matches.length) matches = (await keys(url, true)).filter((item) => item?.kid === kid);
   if (matches.length !== 1) return null;
   const [jwk] = matches;
   if (jwk.kty !== 'RSA' || jwk.alg !== 'RS256' || jwk.use !== 'sig') return null;
@@ -45,7 +45,7 @@ function serviceScopes(payload) {
   return [...new Set(payload.scope.split(/\s+/).filter(Boolean))];
 }
 
-async function verifyIdentityServiceToken(token) {
+async function verifyServiceToken(token, subject, jwksUrl) {
   if (typeof token !== 'string') throw errors.unauthorized('SERVICE_AUTH_INVALID', 'Некорректные service credentials');
   const parts = token.split('.');
   if (parts.length !== 3) throw errors.unauthorized('SERVICE_AUTH_INVALID', 'Некорректные service credentials');
@@ -55,7 +55,7 @@ async function verifyIdentityServiceToken(token) {
   if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid || !/^[A-Za-z0-9_-]+$/.test(signature)) {
     throw errors.unauthorized('SERVICE_AUTH_INVALID', 'Некорректные service credentials');
   }
-  const jwk = await findKey(header.kid);
+  const jwk = await findKey(header.kid, jwksUrl);
   if (!jwk) throw errors.unauthorized('SERVICE_AUTH_INVALID', 'Ключ service token не найден');
   let valid = false;
   try {
@@ -74,7 +74,7 @@ async function verifyIdentityServiceToken(token) {
     !valid ||
     payload.iss !== settings.serviceAuth.issuer ||
     payload.aud !== settings.serviceAuth.communityAudience ||
-    payload.sub !== settings.serviceAuth.identitySubject ||
+    payload.sub !== subject ||
     typeof payload.jti !== 'string' ||
     !payload.jti.trim() ||
     !Number.isInteger(payload.iat) ||
@@ -91,8 +91,16 @@ async function verifyIdentityServiceToken(token) {
   return { ...payload, scopes: serviceScopes(payload) };
 }
 
-function resetIdentityServiceJwksCache() {
-  cache = { url: '', expiresAt: 0, keys: [] };
+function verifyIdentityServiceToken(token) {
+  return verifyServiceToken(token, settings.serviceAuth.identitySubject, settings.serviceAuth.identityJwksUrl);
 }
 
-module.exports = { verifyIdentityServiceToken, serviceScopes, resetIdentityServiceJwksCache };
+function verifyPrayerServiceToken(token) {
+  return verifyServiceToken(token, settings.serviceAuth.prayerSubject, settings.serviceAuth.prayerJwksUrl);
+}
+
+function resetIdentityServiceJwksCache() {
+  keyCaches.clear();
+}
+
+module.exports = { verifyIdentityServiceToken, verifyPrayerServiceToken, serviceScopes, resetIdentityServiceJwksCache };

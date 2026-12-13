@@ -130,8 +130,9 @@ app.use(express.json({ limit: '1mb' }));
 app.use('/v1', (req, res, next) => {
   const path = req.path;
   const hidden =
+    path === '/automatic-prayer-schedules' ||
     (!settings.features.automaticPrayerSchedules &&
-      (path === '/automatic-prayer-schedules' || /^\/groups\/[^/]+\/schedule$/.test(path))) ||
+      /^(?:\/groups\/[^/]+\/schedule|.*\/schedule-permission)$/.test(path)) ||
     (!settings.features.prayerRequests && /prayer-request/.test(path)) ||
     (!settings.features.joinRequests && /join-requests/.test(path)) ||
     (!settings.features.reports && /^\/(?:admin\/)?reports(?:\/|$)/.test(path));

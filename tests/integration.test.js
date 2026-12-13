@@ -7,6 +7,49 @@ const path = require('node:path');
 
 const enabled = process.env.RUN_INTEGRATION_TESTS === 'true';
 
+test(
+  'only the owner delegates weekly schedules and switching off preserves the published windows',
+  { skip: !enabled },
+  async () => {
+    const db = require('../src/config/prisma');
+    const groups = require('../src/services/groups-service');
+    const schedules = require('../src/services/group-schedule-service');
+    const owner = { actorUserId: 900000000301n, accountStatus: 'ACTIVE', permissions: new Set(), roles: new Set() };
+    const editor = { ...owner, actorUserId: 900000000302n };
+    const group = await groups.createGroup(owner.actorUserId, {
+      name: 'Проверка расписания',
+      description: 'Еженедельная молитва прихода',
+      groupType: 'PUBLIC',
+    });
+    const plan = { timezone: 'Europe/Moscow', windows: [{ weekday: 1, startMinute: 950, endMinute: 970 }] };
+    try {
+      await groups.joinGroup(group.id, editor.actorUserId);
+      await assert.rejects(() => schedules.replaceGroupSchedule(group.id, editor, plan), {
+        code: 'RESOURCE_NOT_FOUND',
+      });
+      await groups.changeMemberSchedulePermission(group.id, editor.actorUserId, owner, true);
+      const saved = await schedules.replaceGroupSchedule(group.id, editor, { ...plan, autoPrayerSchedule: true });
+      assert.equal((await schedules.listAutomaticPrayerSchedules(group.id))[0].windows[0].id, saved.windows[0].id);
+      await assert.rejects(() => groups.changeMemberSchedulePermission(group.id, editor.actorUserId, editor, true), {
+        code: 'RESOURCE_NOT_FOUND',
+      });
+      await assert.rejects(() => groups.updateGroupSettings(group.id, editor, { allowComments: false }), {
+        code: 'RESOURCE_NOT_FOUND',
+      });
+      await schedules.replaceGroupSchedule(group.id, editor, { ...plan, autoPrayerSchedule: false });
+      assert.deepEqual(await schedules.listAutomaticPrayerSchedules(group.id), []);
+      assert.deepEqual((await schedules.getGroupSchedule(group.id, null)).windows, saved.windows);
+      await groups.changeMemberSchedulePermission(group.id, editor.actorUserId, owner, false);
+      await assert.rejects(() => schedules.replaceGroupSchedule(group.id, editor, plan), {
+        code: 'RESOURCE_NOT_FOUND',
+      });
+    } finally {
+      await db.group.delete({ where: { id: group.id } });
+      await db.$disconnect();
+    }
+  },
+);
+
 test('group -> member -> post -> comment transaction flow', { skip: !enabled }, async () => {
   const prisma = require('../src/config/prisma');
   const groups = require('../src/services/groups-service');

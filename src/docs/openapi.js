@@ -4,10 +4,10 @@ const endpointRows = [
   ['get', '/health', 'Проверка процесса'],
   ['get', '/ready', 'Проверка готовности'],
   ['get', '/metrics', 'Prometheus-метрики'],
+  ['get', '/internal/v1/automatic-prayer-schedules', 'Включённые недельные расписания для сервиса молитв'],
   ['post', '/internal/v1/events/identity', 'Применить событие состояния пользователя или готовности храма'],
   ['get', '/v1/groups', 'Каталог публичных групп'],
   ['get', '/v1/groups/my', 'Мои группы'],
-  ['get', '/v1/automatic-prayer-schedules', 'Расписания с автоматическим запуском молитв'],
   ['get', '/v1/prayer-request-topics', 'Готовые темы молитвенных прошений'],
   ['get', '/v1/admin/prayer-request-topics', 'Управление готовыми темами молитвенных прошений'],
   ['post', '/v1/admin/prayer-request-topics', 'Добавить готовую тему молитвенного прошения'],
@@ -53,6 +53,7 @@ const endpointRows = [
   ['patch', '/v1/groups/{groupId}/members/{userId}/role', 'Изменить роль'],
   ['patch', '/v1/groups/{groupId}/members/{userId}/publishing', 'Выдать или отозвать право публикации'],
   ['patch', '/v1/groups/{groupId}/members/{userId}/prayer-permission', 'Выдать или отозвать право создавать молитвы'],
+  ['patch', '/v1/groups/{groupId}/members/{userId}/schedule-permission', 'Право редактировать расписание'],
   ['patch', '/v1/groups/{groupId}/members/{userId}/settings-permission', 'Выдать или отозвать право настроек'],
   ['post', '/v1/groups/{groupId}/members/{userId}/block', 'Заблокировать участника'],
   ['post', '/v1/groups/{groupId}/members/{userId}/unblock', 'Разблокировать участника'],
@@ -149,7 +150,7 @@ const endpointRows = [
 ].filter(([, path]) => {
   if (
     !settings.features.automaticPrayerSchedules &&
-    (path.includes('automatic-prayer-schedules') || path.endsWith('/schedule'))
+    (path.endsWith('/schedule-permission') || path.endsWith('/schedule'))
   )
     return false;
   if (!settings.features.prayerRequests && path.includes('prayer-request')) return false;
@@ -175,7 +176,6 @@ const confirmOperations = new Set([
 ]);
 const optionalAuthOperations = new Set([
   'get /v1/groups',
-  'get /v1/automatic-prayer-schedules',
   'get /v1/prayer-request-topics',
   'get /v1/miracles',
   'get /v1/groups/{groupId}/prayer-requests',
@@ -190,6 +190,7 @@ const optionalAuthOperations = new Set([
   'get /v1/posts/{postId}/attachments/{attachmentId}/download-url',
 ]);
 const responseItemSchemas = new Map([
+  ['get /internal/v1/automatic-prayer-schedules', ['AutomaticPrayerSchedule', true]],
   ['post /v1/groups', ['CommunityCreateResult', false]],
   ['get /v1/groups/{groupId}/invitations', ['GroupInvitation', true]],
   ['post /v1/groups/{groupId}/invitations', ['GroupInvitation', false]],
@@ -230,6 +231,7 @@ const requestItemSchemas = new Map([
   ['patch /v1/admin/groups/{groupId}/timezone', 'AdminTimezoneUpdateRequest'],
   ['patch /v1/groups/{groupId}/members/{userId}/publishing', 'PublishingPermissionRequest'],
   ['patch /v1/groups/{groupId}/members/{userId}/prayer-permission', 'PrayerPermissionRequest'],
+  ['patch /v1/groups/{groupId}/members/{userId}/schedule-permission', 'SchedulePermissionRequest'],
   ['patch /v1/groups/{groupId}/members/{userId}/settings-permission', 'SettingsPermissionRequest'],
   ['patch /v1/posts/{postId}/comments-visibility', 'PostCommentsVisibilityRequest'],
   ['put /v1/posts/{postId}/like', 'PostLikeRequest'],
@@ -271,7 +273,10 @@ for (const [method, path, summary] of endpointRows) {
     schema: { type: 'string', pattern: '^[1-9][0-9]*$' },
     example: '123',
   }));
-  if (method === 'get' && path.includes('/v1/'))
+  const scheduleFeed = path === '/internal/v1/automatic-prayer-schedules';
+  if (scheduleFeed)
+    parameters.push({ name: 'groupId', in: 'query', schema: { type: 'string', pattern: '^[1-9][0-9]*$' } });
+  else if (method === 'get' && path.includes('/v1/'))
     parameters.push(
       { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
       { name: 'cursor', in: 'query', schema: { type: 'string' } },
@@ -280,15 +285,17 @@ for (const [method, path, summary] of endpointRows) {
   paths[path][method] = {
     summary,
     operationId: `${method}_${path.replace(/[^a-zA-Z0-9]+/g, '_')}`,
-    security: identityCallback
-      ? [{ identityServiceAuth: [] }]
-      : metricsOperations.has(`${method} ${path}`)
-        ? [{ metricsAuth: [] }]
-        : optionalAuthOperations.has(`${method} ${path}`)
-          ? [{}, { bearerAuth: [] }]
-          : anonymousOperations.has(`${method} ${path}`)
-            ? []
-            : [{ bearerAuth: [] }],
+    security: scheduleFeed
+      ? [{ prayerServiceAuth: [] }]
+      : identityCallback
+        ? [{ identityServiceAuth: [] }]
+        : metricsOperations.has(`${method} ${path}`)
+          ? [{ metricsAuth: [] }]
+          : optionalAuthOperations.has(`${method} ${path}`)
+            ? [{}, { bearerAuth: [] }]
+            : anonymousOperations.has(`${method} ${path}`)
+              ? []
+              : [{ bearerAuth: [] }],
     parameters,
     ...(identityCallback ? { deprecated: true } : {}),
     ...(identityCallback
@@ -417,6 +424,12 @@ module.exports = {
     securitySchemes: {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
       metricsAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'opaque machine credential' },
+      prayerServiceAuth: {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'RS256 service JWT',
+        description: 'Prayer workload JWT with scope community.schedules.read.',
+      },
       identityServiceAuth: {
         type: 'http',
         scheme: 'bearer',
@@ -509,6 +522,7 @@ module.exports = {
             example: 'Europe/Moscow',
           },
           allowComments: { type: 'boolean' },
+          autoPrayerSchedule: { type: 'boolean' },
           isChurchCommunity: { type: 'boolean' },
           avatarUrl: { type: ['string', 'null'], format: 'uri' },
           coverUrl: { type: ['string', 'null'], format: 'uri' },
@@ -522,12 +536,13 @@ module.exports = {
               {
                 type: 'object',
                 additionalProperties: false,
-                required: ['role', 'status', 'canPublish', 'canCreatePrayer', 'canManageSettings'],
+                required: ['role', 'status', 'canPublish', 'canCreatePrayer', 'canEditSchedule', 'canManageSettings'],
                 properties: {
                   role: { enum: ['OWNER', 'MODERATOR', 'MEMBER'] },
                   status: { enum: ['INVITED', 'ACTIVE', 'BLOCKED', 'LEFT', 'REMOVED'] },
                   canPublish: { type: 'boolean' },
                   canCreatePrayer: { type: 'boolean' },
+                  canEditSchedule: { type: 'boolean' },
                   canManageSettings: { type: 'boolean' },
                 },
               },
@@ -602,9 +617,11 @@ module.exports = {
         required: ['id', 'weekday', 'startMinute', 'endMinute', 'label'],
         properties: {
           id: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          prayerName: { type: ['string', 'null'] },
           weekday: { type: 'integer', minimum: 1, maximum: 7, description: '1 — понедельник, 7 — воскресенье' },
           startMinute: { type: 'integer', minimum: 0, maximum: 1439 },
           endMinute: { type: 'integer', minimum: 1, maximum: 1440 },
+          prayerTextId: { type: ['string', 'null'], pattern: '^[1-9][0-9]*$' },
           label: { type: ['string', 'null'], maxLength: 100 },
         },
       },
@@ -618,12 +635,25 @@ module.exports = {
           windows: { type: 'array', maxItems: 35, items: { $ref: '#/components/schemas/GroupScheduleWindow' } },
         },
       },
+      AutomaticPrayerSchedule: {
+        type: 'object',
+        required: ['groupId', 'groupName', 'groupType', 'ownerUserId', 'timezone', 'windows'],
+        properties: {
+          groupId: { type: 'string' },
+          groupName: { type: 'string' },
+          groupType: { type: 'string', enum: ['PUBLIC', 'INVITE_ONLY'] },
+          ownerUserId: { type: 'string' },
+          timezone: { type: 'string' },
+          windows: { type: 'array', items: { $ref: '#/components/schemas/GroupScheduleWindow' } },
+        },
+      },
       GroupWeeklyScheduleReplaceRequest: {
         type: 'object',
         additionalProperties: false,
         required: ['timezone', 'windows'],
         properties: {
           timezone: { type: 'string', maxLength: 255, example: 'Europe/Moscow' },
+          autoPrayerSchedule: { type: 'boolean' },
           windows: {
             type: 'array',
             maxItems: 35,
@@ -635,6 +665,7 @@ module.exports = {
                 weekday: { type: 'integer', minimum: 1, maximum: 7 },
                 startMinute: { type: 'integer', minimum: 0, maximum: 1439 },
                 endMinute: { type: 'integer', minimum: 1, maximum: 1440 },
+                prayerTextId: { type: ['string', 'null'], pattern: '^[1-9][0-9]*$' },
                 label: { type: ['string', 'null'], maxLength: 100 },
               },
             },
@@ -860,6 +891,7 @@ module.exports = {
         type: 'object',
         additionalProperties: false,
         properties: {
+          autoPrayerSchedule: { type: 'boolean' },
           allowComments: { type: 'boolean' },
         },
       },
@@ -883,6 +915,12 @@ module.exports = {
         additionalProperties: false,
         required: ['canCreatePrayer'],
         properties: { canCreatePrayer: { type: 'boolean' } },
+      },
+      SchedulePermissionRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['canEditSchedule'],
+        properties: { canEditSchedule: { type: 'boolean' } },
       },
       SettingsPermissionRequest: {
         type: 'object',
@@ -977,12 +1015,13 @@ module.exports = {
       PublicMember: {
         type: 'object',
         additionalProperties: false,
-        required: ['user', 'role', 'canPublish', 'canCreatePrayer', 'canManageSettings'],
+        required: ['user', 'role', 'canPublish', 'canCreatePrayer', 'canEditSchedule', 'canManageSettings'],
         properties: {
           user: { $ref: '#/components/schemas/PublicProfile' },
           role: { enum: ['OWNER', 'MODERATOR', 'MEMBER'] },
           canPublish: { type: 'boolean' },
           canCreatePrayer: { type: 'boolean' },
+          canEditSchedule: { type: 'boolean' },
           canManageSettings: { type: 'boolean' },
         },
       },

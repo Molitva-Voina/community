@@ -16,7 +16,7 @@ router.use((req, _res, next) => {
   const path = req.path;
   if (
     (!settings.features.automaticPrayerSchedules &&
-      (path === '/automatic-prayer-schedules' || /\/groups\/[^/]+\/schedule$/.test(path))) ||
+      (/\/groups\/[^/]+\/schedule$/.test(path) || path.endsWith('/schedule-permission'))) ||
     (!settings.features.prayerRequests && /prayer-request/.test(path)) ||
     (!settings.features.joinRequests && /join-requests/.test(path))
   ) {
@@ -40,10 +40,6 @@ router.get(
     const data = await groups.listMyGroups(req.auth.actorUserId, req.query);
     ok(res, req, data.items, { nextCursor: data.nextCursor });
   }),
-);
-router.get(
-  '/automatic-prayer-schedules',
-  asyncHandler(async (req, res) => ok(res, req, await schedule.listAutomaticPrayerSchedules())),
 );
 router.get(
   '/prayer-request-topics',
@@ -357,6 +353,22 @@ router.patch(
         v.id(req.params.userId, 'userId'),
         req.auth,
         req.body.canManageSettings,
+      ),
+    ),
+  ),
+);
+router.patch(
+  '/groups/:groupId/members/:userId/schedule-permission',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await groups.changeMemberSchedulePermission(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.userId, 'userId'),
+        req.auth,
+        req.body.canEditSchedule,
       ),
     ),
   ),
