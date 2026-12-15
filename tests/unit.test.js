@@ -588,3 +588,92 @@ test('unknown or malformed integration events fail before any outbox write', asy
     /Invalid payload/,
   );
 });
+
+test('community search applies founder ownership, visibility and membership before pagination', async (t) => {
+  const identity = require('../src/integrations/identity-client');
+  const groups = require('../src/services/group-queries');
+  const { withCommand } = require('../src/config/command-transaction');
+  const { encodeCursor } = require('../src/utils/pagination');
+  const matching = new Map([[21n, 'Храм Покрова'], [22n, 'Отец Покровский']]);
+  t.mock.method(identity, 'searchCommunityFounders', async (q) => {
+    assert.equal(q, 'Покров');
+    return matching;
+  });
+  const expectedMatch = [
+    { name: { contains: 'Покров', mode: 'insensitive' } },
+    { description: { contains: 'Покров', mode: 'insensitive' } },
+    { churchAccountUserId: { in: [21n, 22n] } },
+    { churchAccountUserId: null, createdByUserId: { in: [21n, 22n] } },
+  ];
+  const tx = {
+    group: {
+      async findMany({ where, take, select }) {
+        assert.equal(where.groupType, 'PUBLIC');
+        assert.equal(where.status, 'ACTIVE');
+        assert.equal(where.deletedAt, null);
+        assert.equal(where.id.lt, 10n);
+        assert.deepEqual(where.OR, expectedMatch);
+        assert.ok(select.churchAccountUserId && select.createdByUserId);
+        assert.equal(take, 3);
+        return [
+          { id: 8n, churchAccountUserId: 21n, createdByUserId: 22n, coverStoredObjectId: 123n },
+          { id: 7n, churchAccountUserId: 25n, createdByUserId: 22n },
+          { id: 6n, churchAccountUserId: null, createdByUserId: 22n },
+        ];
+      },
+    },
+    groupMember: {
+      async findMany({ where }) {
+        assert.equal(where.userId, 5n);
+        assert.equal(where.status, 'ACTIVE');
+        assert.equal(where.groupId.lt, 10n);
+        assert.deepEqual(where.group, { status: 'ACTIVE', deletedAt: null, OR: expectedMatch });
+        return [{ group: { id: 6n, churchAccountUserId: null, createdByUserId: 22n } }];
+      },
+    },
+  };
+  const query = { q: 'Покров', limit: 2, cursor: encodeCursor({ id: 10n }) };
+  const catalog = await withCommand(tx, () => groups.listPublicGroups(query));
+  assert.equal(decodeCursor(catalog.nextCursor).id, 7n);
+  assert.equal(catalog.items[0].founderName, 'Храм Покрова');
+  assert.equal(catalog.items[1].founderName, undefined);
+  assert.equal(catalog.items[0].createdByUserId, undefined);
+  assert.equal(catalog.items[0].churchAccountUserId, undefined);
+  assert.equal(catalog.items[0].hasCover, true);
+  assert.equal(catalog.items[0].coverStoredObjectId, undefined);
+  assert.equal(catalog.items[1].hasCover, false);
+  const own = await withCommand(tx, () => groups.listMyGroups(5n, query));
+  assert.equal(own.items[0].founderName, 'Отец Покровский');
+});
+
+test('when Identity is down, community name and description still work with a partial-result flag', async (t) => {
+  const identity = require('../src/integrations/identity-client');
+  const groups = require('../src/services/group-queries');
+  const { withCommand } = require('../src/config/command-transaction');
+  const { errors } = require('../src/errors/app-error');
+  t.mock.method(identity, 'searchCommunityFounders', async () => {
+    throw errors.unavailable('DEPENDENCY_UNAVAILABLE');
+  });
+  const tx = { group: { findMany: async ({ where }) => {
+    assert.equal(where.OR.length, 2);
+    assert.equal(where.OR[0].name.contains, 'Мир');
+    return [{ id: 5n, name: 'Мир' }];
+  } } };
+  const result = await withCommand(tx, () => groups.listPublicGroups({ q: 'Мир' }));
+  assert.equal(result.founderSearchUnavailable, true);
+  assert.equal(result.items[0].name, 'Мир');
+});
+
+test('miracle search is restricted to published stories and retains the cursor', async () => {
+  const { withCommand } = require('../src/config/command-transaction');
+  const { encodeCursor } = require('../src/utils/pagination');
+  const { listPublic } = require('../src/services/miracles-service');
+  const tx = { miracle: { findMany: async ({ where, cursor, skip }) => {
+    const contains = { contains: 'Мир\\_', mode: 'insensitive' };
+    assert.deepEqual(where, { status: 'PUBLISHED', OR: [{ title: contains }, { body: contains }] });
+    assert.equal(cursor.id, 9n);
+    assert.equal(skip, 1);
+    return [];
+  } } };
+  await withCommand(tx, () => listPublic({ q: 'Мир_', cursor: encodeCursor({ id: 9n }) }));
+});

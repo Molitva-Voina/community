@@ -53,7 +53,7 @@ test('my communities contain only active memberships in active groups', () => {
   );
 
   assert.match(listMyGroups, /status: 'ACTIVE'/);
-  assert.match(listMyGroups, /group: \{ status: 'ACTIVE', deletedAt: null \}/);
+  assert.match(listMyGroups, /group: \{ status: 'ACTIVE', deletedAt: null, \.\.\.search\.where \}/);
 });
 
 test('legacy closed-community invite remains retrievable without exposing stored secrets', () => {

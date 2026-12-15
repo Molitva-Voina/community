@@ -64,3 +64,26 @@ test('Identity client uses the implemented context contracts', async (t) => {
   assert.match(requests[0].url, /\/users\/42\/context$/);
   assert.match(requests[1].url, /\/users\/context\/batch$/);
 });
+
+test('founder lookup follows identity cursors, encodes the search and rejects a repeated cursor', async (t) => {
+  const { URL } = require('node:url');
+  const pages = [];
+  let repeat = false;
+  t.mock.method(global, 'fetch', async (url, options) => {
+    const { pathname, searchParams } = new URL(url);
+    assert.equal(pathname, '/internal/v1/users/community-founders');
+    assert.equal(searchParams.get('q'), 'Храм & приход');
+    assert.ok(options.headers.authorization);
+    const after = searchParams.get('after');
+    pages.push(after);
+    const id = after ? '20' : '10';
+    return { ok: true, json: async () => ({
+      data: { items: [{ id, name: 'Храм ' + id }], nextCursor: after && !repeat ? null : '10' },
+    }) };
+  });
+  const names = await identityClient.searchCommunityFounders('Храм & приход');
+  assert.deepEqual(pages, [null, '10']);
+  assert.deepEqual([...names], [[10n, 'Храм 10'], [20n, 'Храм 20']]);
+  repeat = true;
+  await assert.rejects(identityClient.searchCommunityFounders('Храм & приход'), { code: 'DEPENDENCY_UNAVAILABLE' });
+});

@@ -26,28 +26,57 @@ async function getPrayerReviewAccess(groupId, auth) {
   };
 }
 
+// A church community can be created by an administrator on behalf of the church.
+async function groupSearch(query) {
+  if (!query.q) return { where: {}, select: {}, map: mapGroup };
+  const q = v.string(query.q, 'q', { min: 1, max: 100 });
+  let names;
+  let founderSearchUnavailable = false;
+  try {
+    names = await identityClient.searchCommunityFounders(q);
+  } catch (error) {
+    if (error.code !== 'DEPENDENCY_UNAVAILABLE') throw error;
+    names = new Map();
+    founderSearchUnavailable = true;
+  }
+  const ids = [...names.keys()];
+  const contains = { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' };
+  const matches = [{ name: contains }, { description: contains }];
+  if (ids.length) {
+    matches.push({ churchAccountUserId: { in: ids } }, { churchAccountUserId: null, createdByUserId: { in: ids } });
+  }
+  return {
+    founderSearchUnavailable,
+    where: { OR: matches },
+    select: { createdByUserId: true },
+    map(row, membership) {
+      const group = mapGroup(row, membership);
+      const founder = names.get(row.churchAccountUserId ?? row.createdByUserId);
+      if (founder) group.founderName = founder;
+      return group;
+    },
+  };
+}
+
 async function listPublicGroups(query, auth = null) {
   const pagination = page(query);
-  const q = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : '';
   const groupType = query.type ? v.enumValue(query.type, 'type', GROUP_TYPES) : undefined;
   const authenticated = Boolean(auth?.actorUserId && auth?.accountStatus === 'ACTIVE');
   if (!authenticated && groupType && groupType !== 'PUBLIC') return { items: [], nextCursor: null };
+  const search = await groupSearch(query);
   const rows = await prisma.group.findMany({
     where: {
       status: 'ACTIVE',
       deletedAt: null,
       ...(authenticated ? (groupType ? { groupType } : {}) : { groupType: 'PUBLIC' }),
       ...cursorWhere(pagination.cursor),
-      ...(q
-        ? {
-            OR: [{ name: { contains: q, mode: 'insensitive' } }, { description: { contains: q, mode: 'insensitive' } }],
-          }
-        : {}),
+      ...search.where,
     },
     orderBy: [{ id: 'desc' }],
     take: pagination.take,
     select: {
       ...PUBLIC_GROUP_SELECT,
+      ...search.select,
       ...(authenticated
         ? {
             members: {
@@ -69,17 +98,19 @@ async function listPublicGroups(query, auth = null) {
   const paged = result(rows, pagination.limit);
   return {
     ...paged,
-    items: paged.items.map((row) => mapGroup(row, authenticated ? (row.members?.[0] ?? null) : undefined)),
+    founderSearchUnavailable: search.founderSearchUnavailable,
+    items: paged.items.map((row) => search.map(row, authenticated ? (row.members?.[0] ?? null) : undefined)),
   };
 }
 
 async function listMyGroups(actorUserId, query) {
   const pagination = page(query);
+  const search = await groupSearch(query);
   const rows = await prisma.groupMember.findMany({
     where: {
       userId: actorUserId,
       status: 'ACTIVE',
-      group: { status: 'ACTIVE', deletedAt: null },
+      group: { status: 'ACTIVE', deletedAt: null, ...search.where },
       ...cursorWhere(pagination.cursor, 'groupId'),
     },
     orderBy: [{ groupId: 'desc' }],
@@ -92,11 +123,11 @@ async function listMyGroups(actorUserId, query) {
       canCreatePrayer: true,
       canManageSettings: true,
       canEditSchedule: true,
-      group: { select: PUBLIC_GROUP_SELECT },
+      group: { select: { ...PUBLIC_GROUP_SELECT, ...search.select } },
     },
   });
   const normalized = rows.map((row) =>
-    mapGroup(row.group, {
+    search.map(row.group, {
       role: row.role,
       status: row.status,
       canPublish: row.canPublish,
@@ -105,7 +136,7 @@ async function listMyGroups(actorUserId, query) {
       canEditSchedule: row.canEditSchedule,
     }),
   );
-  return result(normalized, pagination.limit);
+  return { ...result(normalized, pagination.limit), founderSearchUnavailable: search.founderSearchUnavailable };
 }
 
 async function getGroup(groupId, auth) {
