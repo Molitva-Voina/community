@@ -3,6 +3,7 @@ model IdempotencyRecord {
   actorUserId    BigInt   @map("actor_user_id") @db.BigInt
   key            String   @db.VarChar(128)
   method         String   @db.VarChar(10)
+  requestHash    String?  @map("request_hash") @db.Char(64)
   path           String   @db.VarChar(500)
   state          String   @default("PENDING") @db.VarChar(16)
   responseStatus Int?     @map("response_status")

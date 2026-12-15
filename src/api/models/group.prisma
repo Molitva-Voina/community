@@ -1,4 +1,5 @@
 model Group {
+  legacyInviteExport LegacyInviteExport?
   id                    BigInt      @id @default(autoincrement()) @db.BigInt
   groupType             GroupType   @default(PUBLIC) @map("group_type")
   status                GroupStatus @default(ACTIVE)
@@ -27,8 +28,8 @@ model Group {
   joinRequests       GroupJoinRequest[]
   posts              Post[]
   reports            Report[]              @relation("ReportGroup")
-  avatarStoredObject StoredObject?         @relation("CommunityGroupAvatar", fields: [avatarStoredObjectId], references: [id], onDelete: SetNull, map: "fk_community_groups_avatar_object")
-  coverStoredObject  StoredObject?         @relation("CommunityGroupCover", fields: [coverStoredObjectId], references: [id], onDelete: SetNull, map: "fk_community_groups_cover_object")
+  avatarStoredObject StoredObject?         @relation("CommunityGroupAvatar", fields: [avatarStoredObjectId], references: [id], onUpdate: NoAction, onDelete: SetNull, map: "fk_community_groups_avatar_object")
+  coverStoredObject  StoredObject?         @relation("CommunityGroupCover", fields: [coverStoredObjectId], references: [id], onUpdate: NoAction, onDelete: SetNull, map: "fk_community_groups_cover_object")
   scheduleWindows    GroupScheduleWindow[]
   prayerRequests     PrayerRequest[]
 

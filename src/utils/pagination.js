@@ -30,4 +30,8 @@ function result(rows, limit) {
   return { items, nextCursor: hasMore ? encodeCursor(items.at(-1)) : null };
 }
 
-module.exports = { encodeCursor, decodeCursor, page, result };
+function cursorWhere(cursor, field = 'id') {
+  return cursor ? { [field]: { lt: cursor.id } } : {};
+}
+
+module.exports = { cursorWhere, encodeCursor, decodeCursor, page, result };

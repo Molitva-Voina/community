@@ -17,7 +17,7 @@ test('every active legacy account can create a two-type community', () => {
 
   assert.match(groupsRoute, /groups\.createCommunity\(req\.auth, req\.body\)/);
   assert.match(groupsService, /new Set\(\['LAYPERSON', 'CHURCH', 'CLERGY'\]\)/);
-  assert.match(groupsService, /const GROUP_TYPES = \['PUBLIC', 'INVITE_ONLY'\]/);
+  assert.match(read('src/services/public-content-policy.js'), /const GROUP_TYPES = \['PUBLIC', 'INVITE_ONLY'\]/);
   assert.match(groupsService, /community\.groups\.create/);
   assert.match(groupsService, /COMMUNITY_CREATOR_REQUIRED/);
   assert.match(groupsService, /const created = await createGroup\(auth\.actorUserId, body\)/);
@@ -37,13 +37,16 @@ test('every active legacy account can create a two-type community', () => {
     postsService,
     /changePostStatus[\s\S]*const canDelete = hasPermission\(auth, 'community\.content\.delete_any'\)/,
   );
-  assert.match(postsService, /const canModerate = canDelete \|\| hasPermission\(auth, 'community\.content\.moderate'\)/);
+  assert.match(
+    postsService,
+    /const canModerate = canDelete \|\| hasPermission\(auth, 'community\.content\.moderate'\)/,
+  );
   assert.match(postsService, /status === 'DELETED' && !canDelete/);
   assert.match(groupModel, /churchAccountUserId\s+BigInt\?\s+@unique/);
 });
 
 test('my communities contain only active memberships in active groups', () => {
-  const groupsService = read('src/services/groups-service.js');
+  const groupsService = read('src/services/group-queries.js');
   const listMyGroups = groupsService.slice(
     groupsService.indexOf('async function listMyGroups'),
     groupsService.indexOf('async function getGroup'),
@@ -54,7 +57,7 @@ test('my communities contain only active memberships in active groups', () => {
 });
 
 test('legacy closed-community invite remains retrievable without exposing stored secrets', () => {
-  const service = read('src/services/groups-service.js');
+  const service = read('src/services/group-invitations.js');
   const model = read('src/api/models/group-invitation.prisma');
   const openapi = read('src/docs/openapi.js');
 
@@ -69,29 +72,26 @@ test('legacy closed-community invite remains retrievable without exposing stored
 test('target community posts require ownership while delegation remains internal', () => {
   const access = read('src/services/access.js');
   const postsService = read('src/services/posts-service.js');
-  const groupsService = read('src/services/groups-service.js');
+  const groupsService = read('src/services/membership-commands.js');
   const groupsRoute = read('src/api/routes/groups.js');
   const memberModel = read('src/api/models/group-member.prisma');
 
   assert.match(access, /member\.role === 'OWNER' \|\| member\.canPublish === true/);
   assert.match(access, /PUBLISHING_PERMISSION_REQUIRED/);
   assert.match(postsService, /requireGroupOwner\(prisma, groupId, auth\)/);
-  assert.match(groupsService, /async function changeMemberPublishing/);
-  assert.match(groupsService, /async function changeMemberPublishing[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
+  assert.match(groupsService, /function changeMemberPublishing/);
+  assert.match(groupsService, /function changePermission[\s\S]*requireGroupOwner\(tx, groupId, auth\)/);
   assert.match(groupsRoute, /members\/:userId\/publishing/);
   assert.match(memberModel, /canPublish\s+Boolean\s+@default\(false\)/);
 });
 
 test('community owners can delegate prayer creation independently from post publishing', () => {
-  const groupsService = read('src/services/groups-service.js');
+  const groupsService = read('src/services/membership-commands.js');
   const groupsRoute = read('src/api/routes/groups.js');
   const memberModel = read('src/api/models/group-member.prisma');
 
-  assert.match(groupsService, /async function changeMemberPrayerPermission/);
-  assert.match(
-    groupsService,
-    /async function changeMemberPrayerPermission[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/,
-  );
+  assert.match(groupsService, /function changeMemberPrayerPermission/);
+  assert.match(groupsService, /function changePermission[\s\S]*requireGroupOwner\(tx, groupId, auth\)/);
   assert.match(groupsRoute, /members\/:userId\/prayer-permission/);
   assert.match(memberModel, /canCreatePrayer\s+Boolean\s+@default\(false\)/);
 });
@@ -104,7 +104,9 @@ test('community owners can delegate settings while profile and images remain own
 
   assert.match(access, /member\.role === 'OWNER' \|\| member\.canManageSettings === true/);
   assert.match(service, /async function updateGroupSettings[\s\S]*requireGroupSettingsManager/);
-  assert.match(service, /async function changeMemberSettingsPermission[\s\S]*requireGroupOwner/);
+  const commands = read('src/services/membership-commands.js');
+  assert.match(commands, /function changePermission[\s\S]*requireGroupOwner\(tx, groupId, auth\)/);
+  assert.match(commands, /function changeMemberSettingsPermission[\s\S]*return changePermission\(/);
   assert.match(route, /members\/:userId\/settings-permission/);
   assert.match(memberModel, /canManageSettings\s+Boolean\s+@default\(false\)/);
 });

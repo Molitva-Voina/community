@@ -38,12 +38,14 @@ const server = app.listen(settings.api.port, async () => {
     logger.warn(alias, 'Используется deprecated имя переменной окружения');
   }
 });
+const expiryTimer = require('./jobs/expiry').start();
 const outboxTimer = eventPublisher.startWorker();
 const cleanupTimer = storageCleanupWorker.startWorker();
 const identityConsumer = identityEventConsumer.start();
 
 function shutdown(signal) {
   logger.info({ signal }, 'Shutting down');
+  clearInterval(expiryTimer);
   if (outboxTimer) clearInterval(outboxTimer);
   if (cleanupTimer) clearInterval(cleanupTimer);
   server.close(async () => {

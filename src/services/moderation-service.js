@@ -5,7 +5,6 @@ const { page, result } = require('../utils/pagination');
 const { requireConversationMember } = require('./access');
 const { groupVisibilityWhere, publicPostWhere } = require('./public-content-policy');
 const identityClient = require('../integrations/identity-client');
-const eventPublisher = require('../integrations/event-publisher');
 
 const TARGET_COLUMN = {
   GROUP: 'groupId',
@@ -69,11 +68,6 @@ async function createReport(auth, body) {
         reasonCode,
         details: v.string(body.details, 'details', { max: 5000, optional: true }),
       },
-    });
-    await eventPublisher.record(tx, 'community.report.created', {
-      reportId: String(report.id),
-      targetType,
-      targetId: String(targetId),
     });
     return report;
   });
@@ -188,7 +182,6 @@ async function moderateTarget(targetType, targetId, action, auth, reason, report
         metadata: { previousStatus: target.status },
       },
     });
-    await eventPublisher.record(tx, 'community.content.moderated', { targetType, targetId: String(targetId), action });
   };
   if (txOverride) await run(txOverride);
   else await prisma.$transaction(run);
@@ -225,9 +218,6 @@ async function finishReport(reportId, auth, resolved, body) {
         action: resolved ? 'RESOLVE_REPORT' : 'REJECT_REPORT',
         reason: resolutionNote,
       },
-    });
-    await eventPublisher.record(tx, resolved ? 'community.report.resolved' : 'community.report.rejected', {
-      reportId: String(reportId),
     });
   });
   return prisma.report.findUnique({ where: { id: reportId } });

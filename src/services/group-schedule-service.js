@@ -133,7 +133,6 @@ async function replaceGroupSchedule(groupId, auth, body) {
     if (insert.length) await tx.groupScheduleWindow.createMany({ data: insert });
     await eventPublisher.record(tx, 'community.group.updated.v1', {
       groupId: String(groupId),
-      change: 'weekly_schedule',
     });
     const windows = await tx.groupScheduleWindow.findMany({
       where: { groupId },
@@ -143,9 +142,16 @@ async function replaceGroupSchedule(groupId, auth, body) {
   });
 }
 
-async function listAutomaticPrayerSchedules(groupId) {
-  const groups = await prisma.group.findMany({
-    where: { id: groupId, status: 'ACTIVE', deletedAt: null, autoPrayerSchedule: true },
+async function listAutomaticPrayerSchedules(groupId, page = null, db = prisma) {
+  const groups = await db.group.findMany({
+    where: {
+      id: groupId ?? (page?.after ? { gt: page.after } : undefined),
+      status: 'ACTIVE',
+      deletedAt: null,
+      autoPrayerSchedule: true,
+    },
+    orderBy: { id: 'asc' },
+    ...(page ? { take: 101 } : {}),
     select: {
       id: true,
       name: true,
@@ -170,7 +176,7 @@ async function listAutomaticPrayerSchedules(groupId) {
       },
     },
   });
-  return groups.flatMap((group) => {
+  const items = (page ? groups.slice(0, 100) : groups).flatMap((group) => {
     const owner = group.members[0];
     if (!owner || !group.scheduleWindows.length) return [];
     return [
@@ -184,6 +190,50 @@ async function listAutomaticPrayerSchedules(groupId) {
       },
     ];
   });
+  if (!page) return items;
+  return { items, complete: groups.length <= 100, next: groups.length > 100 ? String(groups[99].id) : null };
 }
 
-module.exports = { getGroupSchedule, replaceGroupSchedule, listAutomaticPrayerSchedules, normalizeSchedule };
+function revision(value, field) {
+  if (typeof value !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(value) || BigInt(value) > 9223372036854775807n)
+    v.fail(field, 'Некорректная версия расписания');
+  return BigInt(value);
+}
+
+async function scheduleChanges(query) {
+  const since = revision(query.since, 'since');
+  const until = query.until === undefined ? null : revision(query.until, 'until');
+  return prisma.$transaction(
+    async (tx) => {
+      const latest = await tx.scheduleChange.findFirst({ orderBy: { revision: 'desc' }, select: { revision: true } });
+      const head = latest?.revision ?? 0n;
+      if (since > head || (until !== null && (since > until || until > head)))
+        throw errors.conflict('SCHEDULE_CURSOR_EXPIRED', 'Необходима повторная синхронизация');
+      const version = until ?? head;
+      const rows = await tx.scheduleChange.findMany({
+        where: { revision: { gt: since, lte: version } },
+        orderBy: { revision: 'asc' },
+        take: 101,
+      });
+      const ids = rows.slice(0, 100).map((row) => row.groupId);
+      const items = ids.length ? await listAutomaticPrayerSchedules({ in: ids }, null, tx) : [];
+      const included = new Set(items.map((item) => item.groupId));
+      return {
+        version: String(version),
+        items,
+        removed: ids.filter((id) => !included.has(id)).map(String),
+        complete: rows.length <= 100,
+        next: rows.length > 100 ? String(rows[99].revision) : null,
+      };
+    },
+    { isolationLevel: 'RepeatableRead' },
+  );
+}
+
+module.exports = {
+  getGroupSchedule,
+  replaceGroupSchedule,
+  listAutomaticPrayerSchedules,
+  scheduleChanges,
+  normalizeSchedule,
+};

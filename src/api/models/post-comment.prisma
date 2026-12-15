@@ -12,10 +12,10 @@ model PostComment {
   editedAt              DateTime?     @map("edited_at") @db.Timestamptz(6)
   deletedAt             DateTime?     @map("deleted_at") @db.Timestamptz(6)
 
-  post    Post     @relation(fields: [postId], references: [id], onDelete: Cascade, map: "fk_community_comments_post")
+  post    Post     @relation(fields: [postId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_comments_post")
   reports Report[] @relation("ReportComment")
 
-  @@index([postId, createdAt, id], map: "idx_community_comments_post")
+  // Partial index managed in SQL (20260903000000_init_community): idx_community_comments_post
   @@index([authorUserId, createdAt(sort: Desc)], map: "idx_community_comments_author")
   @@map("post_comments")
   @@schema("community")

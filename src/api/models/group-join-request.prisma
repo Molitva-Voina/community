@@ -10,7 +10,7 @@ model GroupJoinRequest {
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "fk_community_join_requests_group")
+  group Group @relation(fields: [groupId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_join_requests_group")
 
   @@index([groupId, status, createdAt], map: "idx_community_join_requests_group_status")
   @@index([userId, createdAt(sort: Desc)], map: "idx_community_join_requests_user")

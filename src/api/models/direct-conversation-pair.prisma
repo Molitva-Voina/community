@@ -3,7 +3,7 @@ model DirectConversationPair {
   userLowId      BigInt @map("user_low_id") @db.BigInt
   userHighId     BigInt @map("user_high_id") @db.BigInt
 
-  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, map: "fk_community_direct_pairs_conversation")
+  conversation Conversation @relation(fields: [conversationId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_direct_pairs_conversation")
 
   @@unique([userLowId, userHighId])
   @@map("direct_conversation_pairs")

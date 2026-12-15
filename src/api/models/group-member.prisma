@@ -15,7 +15,7 @@ model GroupMember {
   createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "fk_community_group_members_group")
+  group Group @relation(fields: [groupId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_group_members_group")
 
   @@id([groupId, userId])
   @@index([userId, status, updatedAt(sort: Desc)], map: "idx_community_group_members_user")

@@ -12,7 +12,7 @@ model StorageCleanupJob {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  storedObject StoredObject @relation(fields: [storedObjectId], references: [id], onDelete: Cascade, map: "fk_community_cleanup_jobs_object")
+  storedObject StoredObject @relation(fields: [storedObjectId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_cleanup_jobs_object")
 
   @@index([status, availableAt, leaseUntil, id], map: "idx_community_cleanup_jobs_pending")
   @@map("storage_cleanup_jobs")

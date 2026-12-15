@@ -64,6 +64,9 @@ function render() {
 
 async function renderWithDatabase(prisma) {
   const base = render().trimEnd().split('\n');
+  base.push(`community_profile_cache_size ${require('../integrations/profile-cache').size()}`);
+  for (const [table, age] of Object.entries(require('../jobs/expiry').stats))
+    base.push(`community_expired_oldest_seconds{table="${table}"} ${age}`);
   try {
     const [
       reports,

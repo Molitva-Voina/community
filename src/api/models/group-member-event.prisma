@@ -12,7 +12,7 @@ model GroupMemberEvent {
   metadata       Json               @default("{}") @db.JsonB
   createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "fk_community_member_events_group")
+  group Group @relation(fields: [groupId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_member_events_group")
 
   @@index([groupId, createdAt(sort: Desc)], map: "idx_community_member_events_group_created")
   @@index([memberUserId, createdAt(sort: Desc)], map: "idx_community_member_events_member_created")

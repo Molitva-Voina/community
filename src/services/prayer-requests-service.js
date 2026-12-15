@@ -257,17 +257,18 @@ async function review(groupId, requestId, auth, approved, rawReason) {
   return prisma.$transaction(async (tx) => {
     const current = await tx.prayerRequest.findFirst({ where: { id: requestId, groupId } });
     if (!current) throw errors.notFound();
-    if (current.status !== 'PENDING') {
-      throw errors.conflict('PRAYER_REQUEST_ALREADY_REVIEWED', 'Прошение уже промодерировано');
-    }
-    const row = await tx.prayerRequest.update({
-      where: { id: requestId },
+    const changed = await tx.prayerRequest.updateMany({
+      where: { id: requestId, groupId, status: 'PENDING' },
       data: {
         status: approved ? 'OPEN' : 'REJECTED',
         moderatedByUserId: auth.actorUserId,
         moderatedAt: new Date(),
         moderationReason: reason,
       },
+    });
+    if (changed.count !== 1) throw errors.conflict('PRAYER_REQUEST_ALREADY_REVIEWED', 'Прошение уже промодерировано');
+    const row = await tx.prayerRequest.findUniqueOrThrow({
+      where: { id: requestId },
       include: { topic: true, group: { select: { id: true, name: true } } },
     });
     await tx.moderationEvent.create({
@@ -290,13 +291,19 @@ async function close(groupId, requestId, auth) {
   if (row.requestedByUserId !== auth.actorUserId) {
     await requirePrayerRequestModerator(prisma, groupId, auth);
   }
-  if (row.status !== 'OPEN') throw errors.conflict('PRAYER_REQUEST_NOT_OPEN', 'Закрыть можно только открытое прошение');
-  const updated = await prisma.prayerRequest.update({
-    where: { id: requestId },
-    data: { status: 'CLOSED', closedAt: new Date() },
-    include: { topic: true, group: { select: { id: true, name: true } } },
+  return prisma.$transaction(async (tx) => {
+    const changed = await tx.prayerRequest.updateMany({
+      where: { id: requestId, groupId, status: 'OPEN' },
+      data: { status: 'CLOSED', closedAt: new Date() },
+    });
+    if (changed.count !== 1) throw errors.conflict('PRAYER_REQUEST_NOT_OPEN', 'Закрыть можно только открытое прошение');
+    return privateDto(
+      await tx.prayerRequest.findUniqueOrThrow({
+        where: { id: requestId },
+        include: { topic: true, group: { select: { id: true, name: true } } },
+      }),
+    );
   });
-  return privateDto(updated);
 }
 
 module.exports = {

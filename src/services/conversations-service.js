@@ -2,11 +2,10 @@ const prisma = require('../config/prisma');
 const { errors } = require('../errors/app-error');
 const v = require('../utils/validation');
 const { moderateUserText } = require('../utils/user-text');
-const { page, result } = require('../utils/pagination');
+const { page, result, encodeCursor } = require('../utils/pagination');
 const { requireConversationMember } = require('./access');
 const { hasPermission } = require('../middleware/auth');
 const identityClient = require('../integrations/identity-client');
-const eventPublisher = require('../integrations/event-publisher');
 const attachmentsService = require('./attachments-service');
 const { canonicalUserPair, supportTransitions, canTransitionSupport } = require('../domain/rules');
 const profileCache = require('../integrations/profile-cache');
@@ -40,21 +39,35 @@ function cursorWhere(cursor) {
 
 async function listUserConversations(actorUserId, query, type) {
   const pagination = page(query);
+  const { cursor, take, limit } = pagination;
+  if (cursor && !Number.isFinite(cursor.at?.getTime()))
+    throw errors.badRequest('CURSOR_INVALID', 'Некорректный cursor');
+  // Match JS Date precision even for rows created by PostgreSQL with microseconds.
+  const keys = await prisma.$queryRaw`
+    SELECT c.id, date_trunc('milliseconds', c.updated_at) AS at
+    FROM community.conversation_members m JOIN community.conversations c ON c.id=m.conversation_id
+    WHERE m.user_id=${actorUserId} AND m.left_at IS NULL
+      AND (${type ?? null}::text IS NULL OR upper(c.conversation_type::text)=${type ?? null})
+      AND (${cursor?.at ?? null}::timestamptz IS NULL OR
+        (date_trunc('milliseconds',c.updated_at),c.id) < (${cursor?.at ?? null}::timestamptz,${cursor?.id ?? null}::bigint))
+    ORDER BY at DESC,c.id DESC LIMIT ${take}`;
   const rows = await prisma.conversation.findMany({
     where: {
-      ...(type ? { conversationType: type } : {}),
+      id: { in: keys.slice(0, limit).map((row) => row.id) },
       members: { some: { userId: actorUserId, leftAt: null } },
-      ...cursorWhere(pagination.cursor),
     },
-    orderBy: { id: 'desc' },
-    take: pagination.take,
     include: {
       members: true,
       directPair: true,
       messages: { where: { status: 'PUBLISHED' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 },
     },
   });
-  return result(await withMemberProfiles(rows), pagination.limit);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const ordered = keys.map((row) => byId.get(row.id)).filter(Boolean);
+  return {
+    items: await withMemberProfiles(ordered),
+    nextCursor: keys.length > limit ? encodeCursor({ id: keys[limit - 1].id, updatedAt: keys[limit - 1].at }) : null,
+  };
 }
 
 async function getConversation(conversationId, actorUserId, type) {
@@ -135,11 +148,6 @@ async function sendMessage(conversationId, auth, body, options = {}) {
     }
     const created = await tx.message.create({ data: { conversationId, senderUserId: auth.actorUserId, body: text } });
     await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
-    await eventPublisher.record(tx, 'community.message.created', {
-      conversationId: String(conversationId),
-      messageId: String(created.id),
-      senderUserId: String(auth.actorUserId),
-    });
     return created;
   });
   return message;
@@ -190,10 +198,6 @@ async function markConversationRead(conversationId, actorUserId) {
       where: { conversationId_userId: { conversationId, userId: actorUserId } },
       data: { lastReadAt: new Date() },
     });
-    await eventPublisher.record(tx, 'community.conversation.read', {
-      conversationId: String(conversationId),
-      userId: String(actorUserId),
-    });
     return member;
   });
 }
@@ -215,16 +219,11 @@ async function createSupportConversation(auth, body) {
       data: { conversationType: 'SUPPORT', createdByUserId: auth.actorUserId, title },
     });
     await tx.conversationMember.create({ data: { conversationId: created.id, userId: auth.actorUserId } });
-    const message = await tx.message.create({
+    await tx.message.create({
       data: { conversationId: created.id, senderUserId: auth.actorUserId, body: initialBody },
     });
     await tx.conversationStatusEvent.create({
       data: { conversationId: created.id, actorUserId: auth.actorUserId, newStatus: 'OPEN', reason: 'created' },
-    });
-    await eventPublisher.record(tx, 'community.message.created', {
-      conversationId: String(created.id),
-      messageId: String(message.id),
-      senderUserId: String(auth.actorUserId),
     });
     return created;
   });
@@ -275,10 +274,6 @@ async function applySupportTransition(conversation, actorUserId, nextStatus, rea
         newAssigneeId: conversation.assignedToUserId,
         reason,
       },
-    });
-    await eventPublisher.record(tx, 'community.support.status_changed', {
-      conversationId: String(conversation.id),
-      status: nextStatus,
     });
     return value;
   });
@@ -345,10 +340,6 @@ async function assignSupportConversation(conversationId, auth, assigneeUserId) {
         newAssigneeId: assigneeUserId,
         reason: 'assigned',
       },
-    });
-    await eventPublisher.record(tx, 'community.support.assigned', {
-      conversationId: String(conversationId),
-      assigneeUserId: String(assigneeUserId),
     });
     return value;
   });

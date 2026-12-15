@@ -17,7 +17,7 @@ model StoredObject {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  uploadSession     UploadSession      @relation(fields: [uploadSessionId], references: [id], onDelete: Restrict, map: "fk_community_stored_objects_upload_session")
+  uploadSession     UploadSession      @relation(fields: [uploadSessionId], references: [id], onUpdate: NoAction, onDelete: Restrict, map: "fk_community_stored_objects_upload_session")
   postAttachment    PostAttachment?
   messageAttachment MessageAttachment?
   groupAvatar       Group?             @relation("CommunityGroupAvatar")

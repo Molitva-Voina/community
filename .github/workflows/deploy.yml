@@ -14,24 +14,7 @@ concurrency:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 22.14.0
-          package-manager-cache: false
-      - name: Verify Community
-        run: |
-          corepack enable
-          corepack prepare pnpm@10.15.1 --activate
-          pnpm install --frozen-lockfile
-          DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build pnpm db:generate
-          pnpm lint
-          pnpm test
+    uses: ./.github/workflows/verify-service.yml
 
   deploy:
     if: github.event_name == 'workflow_dispatch'
@@ -65,20 +48,20 @@ jobs:
           install -d -m 750 "$deploy_root/state"
           exec 9>"$deploy_root/state/deploy.lock"
           flock -w 1800 9
+          source "$deploy_root/state/service-inventory.sh"
           docker network inspect molitva-backend >/dev/null 2>&1 || docker network create molitva-backend
           compose=(docker compose --env-file "$env_file" --project-directory "$release_dir" -f "$release_dir/docker-compose.yml" -f "$release_dir/docker-compose.production.yml")
-          report_failure() {
-            local status=$?
+          service_failure() {
+            local status=$1
             if (( status != 0 )); then
               "${compose[@]}" ps --all || true
               "${compose[@]}" logs --no-color --tail=200 community || true
             fi
             return "$status"
           }
-          trap report_failure EXIT
           "${compose[@]}" config --quiet
           "${compose[@]}" up -d --build --remove-orphans --wait --wait-timeout 300
           "${compose[@]}" exec -T community node -e "fetch('http://127.0.0.1:3001/ready').then(async r=>{if(!r.ok)throw new Error(await r.text())}).catch(e=>{console.error(e);process.exit(1)})"
           "${compose[@]}" ps
-          trap - EXIT
+          snapshot_service verified
           printf '%s\n' "$GITHUB_SHA" > "$deploy_root/state/$service.sha"

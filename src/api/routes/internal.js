@@ -6,7 +6,7 @@ const { success } = require('../../utils/json');
 const v = require('../../utils/validation');
 
 const { verifyPrayerServiceToken } = require('../../integrations/service-auth');
-const { listAutomaticPrayerSchedules } = require('../../services/group-schedule-service');
+const { listAutomaticPrayerSchedules, scheduleChanges } = require('../../services/group-schedule-service');
 const { features } = require('../../config/settings');
 const { errors } = require('../../errors/app-error');
 
@@ -17,7 +17,18 @@ router.get(
     const claims = await verifyPrayerServiceToken(bearerToken(req));
     if (!claims.scopes.includes('community.schedules.read')) throw errors.forbidden();
     const groupId = req.query.groupId === undefined ? undefined : v.id(req.query.groupId, 'groupId');
-    res.json(success(req, features.automaticPrayerSchedules ? await listAutomaticPrayerSchedules(groupId) : []));
+    if (req.query.since !== undefined) {
+      if (groupId !== undefined || req.query.after !== undefined) v.fail('since', 'Укажите только версию расписания');
+      if (!features.automaticPrayerSchedules) return res.json(success(req, { disabled: true }));
+      return res.json(success(req, await scheduleChanges(req.query)));
+    }
+    const page = req.query.paged === '1' ? { after: req.query.after ? v.id(req.query.after, 'after') : null } : null;
+    const schedules = features.automaticPrayerSchedules
+      ? await listAutomaticPrayerSchedules(groupId, page)
+      : page
+        ? { items: [], complete: true, next: null }
+        : [];
+    res.json(success(req, schedules));
   }),
 );
 router.post(

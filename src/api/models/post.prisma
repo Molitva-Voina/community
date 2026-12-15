@@ -14,7 +14,7 @@ model Post {
   editedAt              DateTime?  @map("edited_at") @db.Timestamptz(6)
   deletedAt             DateTime?  @map("deleted_at") @db.Timestamptz(6)
 
-  group       Group            @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "fk_community_posts_group")
+  group       Group            @relation(fields: [groupId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_posts_group")
   attachments PostAttachment[]
   comments    PostComment[]
   likes       PostLike[]

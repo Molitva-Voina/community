@@ -17,10 +17,10 @@ model Report {
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  group   Group?            @relation("ReportGroup", fields: [groupId], references: [id], onDelete: Cascade, map: "fk_community_reports_group")
-  post    Post?             @relation("ReportPost", fields: [postId], references: [id], onDelete: Cascade, map: "fk_community_reports_post")
-  comment PostComment?      @relation("ReportComment", fields: [commentId], references: [id], onDelete: Cascade, map: "fk_community_reports_comment")
-  message Message?          @relation("ReportMessage", fields: [messageId], references: [id], onDelete: Cascade, map: "fk_community_reports_message")
+  group   Group?            @relation("ReportGroup", fields: [groupId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_reports_group")
+  post    Post?             @relation("ReportPost", fields: [postId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_reports_post")
+  comment PostComment?      @relation("ReportComment", fields: [commentId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_reports_comment")
+  message Message?          @relation("ReportMessage", fields: [messageId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_reports_message")
   events  ModerationEvent[]
 
   @@index([reporterUserId, createdAt(sort: Desc)], map: "idx_community_reports_reporter")

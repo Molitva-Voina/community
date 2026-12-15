@@ -1,7 +1,6 @@
 const { createHash } = require('node:crypto');
 const prisma = require('../config/prisma');
 const { errors } = require('../errors/app-error');
-const eventPublisher = require('../integrations/event-publisher');
 
 const EVENT_STATUS = Object.freeze({
   'user.blocked': 'BLOCKED',
@@ -31,6 +30,8 @@ function duplicateResult(existing, hash) {
 }
 
 async function applyEvent(tx, event) {
+  // The subject row may not exist yet. Serialize all versions before reading or mutating memberships.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${event.userId}::bigint)`;
   const nextStatus = EVENT_STATUS[event.type];
   const current = await tx.identitySubjectState.findUnique({ where: { userId: event.userId } });
   if (current && event.version <= current.lastVersion) {
@@ -85,12 +86,6 @@ async function applyEvent(tx, event) {
           newStatus: membershipStatus,
           reason: event.type,
         },
-      });
-      await eventPublisher.record(tx, 'community.member.status_changed', {
-        groupId: String(member.groupId),
-        userId: String(event.userId),
-        status: membershipStatus,
-        source: event.type,
       });
     }
     membershipsChanged = memberships.length;

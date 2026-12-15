@@ -13,9 +13,9 @@ model GroupInvitation {
   revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade, map: "fk_community_group_invitations_group")
+  group Group @relation(fields: [groupId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_group_invitations_group")
 
-  @@index([invitedUserId, createdAt(sort: Desc)], map: "idx_community_group_invitations_user")
+  // Partial index managed in SQL (20260903000000_init_community): idx_community_group_invitations_user
   @@map("group_invitations")
   @@schema("community")
 }

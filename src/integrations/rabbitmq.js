@@ -69,7 +69,7 @@ async function publish(exchange, routingKey, body, options = {}) {
     channel.publish(exchange, routingKey, body, {
       persistent: true,
       contentType: 'application/json',
-      timestamp: Date.now(),
+      timestamp: Math.floor(Date.now() / 1000),
       ...options,
     });
     await channel.waitForConfirms();

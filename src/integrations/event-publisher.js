@@ -4,13 +4,35 @@ const prisma = require('../config/prisma');
 const settings = require('../config/settings');
 const rabbitmq = require('./rabbitmq');
 
-const ALLOWED_EVENT_TYPES = new Set([
-  'community.group.created.v1',
-  'community.group.updated.v1',
-  'community.group.deleted.v1',
-  'community.post.published.v1',
-  'community.post.deleted.v1',
-]);
+const id = (value) => typeof value === 'string' && /^[1-9]\d*$/.test(value);
+const post = { groupId: id, postId: id };
+const contracts = {
+  'community.group.created.v1': {
+    groupId: id,
+    groupType: (value) => ['PUBLIC', 'PRIVATE', 'INVITE_ONLY'].includes(value),
+  },
+  'community.group.updated.v1': {
+    groupId: id,
+    status: (value) => value === undefined || ['ACTIVE', 'ARCHIVED', 'SUSPENDED'].includes(value),
+  },
+  'community.group.deleted.v1': { groupId: id, status: (value) => value === 'DELETED' },
+  'community.post.published.v1': post,
+  'community.post.deleted.v1': post,
+};
+const eventTypes = Object.freeze(Object.keys(contracts));
+
+function validate(eventType, payload) {
+  if (!Object.hasOwn(contracts, eventType)) throw new Error(`Unknown integration event: ${eventType}`);
+  assertSafePayload(payload);
+  const fields = contracts[eventType];
+  if (
+    !payload ||
+    Object.keys(payload).some((key) => !Object.hasOwn(fields, key)) ||
+    Object.entries(fields).some(([key, valid]) => !valid(payload[key]))
+  ) {
+    throw new Error(`Invalid payload for ${eventType}`);
+  }
+}
 const FORBIDDEN_PAYLOAD_KEYS =
   /(?:body|text|message|presigned|uploadUrl|downloadUrl|email|token|storageKey|objectKey)/i;
 
@@ -23,11 +45,7 @@ function assertSafePayload(value, path = '') {
 }
 
 async function record(tx, eventType, payload, metadata = {}) {
-  if (!ALLOWED_EVENT_TYPES.has(eventType)) {
-    logger.debug({ domainEvent: eventType }, 'Event has no registered consumer and was not added to outbox');
-    return null;
-  }
-  assertSafePayload(payload);
+  validate(eventType, payload);
   const eventId = randomUUID();
   return tx.outboxEvent.create({
     data: {
@@ -40,19 +58,22 @@ async function record(tx, eventType, payload, metadata = {}) {
   });
 }
 
-async function publishAfterCommit(eventType, payload, metadata) {
-  const event = await record(prisma, eventType, payload, metadata);
-  logger.info({ outboxEventId: String(event.id), domainEvent: eventType }, 'Domain event persisted');
-  return event;
-}
-
 function envelope(event) {
   const match = event.eventType.match(/^(.*)\.v([1-9][0-9]*)$/);
-  if (!match || !ALLOWED_EVENT_TYPES.has(event.eventType)) throw new Error('Outbox event type is not publishable');
+  if (!match) throw new Error('Outbox event type is not publishable');
   if (!/^[A-Za-z0-9._:-]{1,128}$/.test(event.correlationId ?? '')) {
     throw new Error('Outbox correlationId is invalid');
   }
   assertSafePayload(event.payload);
+  // Older publishers persisted these internal labels before the v1 contract was enforced.
+  const payload = { ...event.payload };
+  if (
+    event.eventType === 'community.group.updated.v1' &&
+    ['weekly_schedule', 'community_settings'].includes(payload.change)
+  ) {
+    delete payload.change;
+  }
+  validate(event.eventType, payload);
   return {
     eventId: event.eventId,
     eventType: match[1],
@@ -61,7 +82,7 @@ function envelope(event) {
     producer: 'community',
     correlationId: event.correlationId ?? null,
     causationId: event.causationId ?? null,
-    payload: event.payload,
+    payload,
   };
 }
 
@@ -107,14 +128,14 @@ async function publishPending() {
   for (const event of events) {
     try {
       await deliver(event);
-      await prisma.outboxEvent.update({
-        where: { id: event.id },
+      await prisma.outboxEvent.updateMany({
+        where: { id: event.id, status: 'PUBLISHING', attempts: event.attempts },
         data: { status: 'PUBLISHED', publishedAt: new Date(), lastError: null },
       });
     } catch (error) {
       const delaySeconds = Math.min(300, 2 ** Math.min(event.attempts, 8));
-      await prisma.outboxEvent.update({
-        where: { id: event.id },
+      await prisma.outboxEvent.updateMany({
+        where: { id: event.id, status: 'PUBLISHING', attempts: event.attempts },
         data: {
           status: 'PENDING',
           availableAt: new Date(Date.now() + delaySeconds * 1000),
@@ -137,11 +158,10 @@ function startWorker() {
 }
 
 module.exports = {
-  ALLOWED_EVENT_TYPES,
+  eventTypes,
   assertSafePayload,
   envelope,
   record,
-  publishAfterCommit,
   publishPending,
   startWorker,
   health: rabbitmq.health,

@@ -193,7 +193,9 @@ function mapMember(row, profiles = new Map()) {
   };
 }
 
+const GROUP_TYPES = ['PUBLIC', 'INVITE_ONLY'];
 module.exports = {
+  GROUP_TYPES,
   PUBLIC_GROUP_WHERE,
   PUBLIC_GROUP_SELECT,
   PUBLIC_POST_SELECT,

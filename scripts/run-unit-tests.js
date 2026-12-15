@@ -1,6 +1,7 @@
 const { spawnSync } = require('node:child_process');
 
 const files = [
+  'tests/site-contract.test.js',
   'tests/config-validation.test.js',
   'tests/contract.test.js',
   'tests/http.test.js',

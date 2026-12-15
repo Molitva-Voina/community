@@ -1,6 +1,6 @@
 model OutboxEvent {
   id            BigInt    @id @default(autoincrement()) @db.BigInt
-  eventId       String    @unique @default(uuid()) @map("event_id") @db.Uuid
+  eventId       String    @unique(map: "uq_community_outbox_event_id") @default(dbgenerated("gen_random_uuid()")) @map("event_id") @db.Uuid
   eventType     String    @map("event_type") @db.VarChar(150)
   payload       Json      @db.JsonB
   status        String    @default("PENDING") @db.VarChar(16)

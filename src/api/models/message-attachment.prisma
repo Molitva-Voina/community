@@ -10,8 +10,8 @@ model MessageAttachment {
   uploadedByUserId BigInt   @map("uploaded_by_user_id") @db.BigInt
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  message      Message       @relation(fields: [messageId], references: [id], onDelete: Cascade, map: "fk_community_message_attachments_message")
-  storedObject StoredObject? @relation(fields: [storedObjectId], references: [id], onDelete: Restrict, map: "fk_community_message_attachments_object")
+  message      Message       @relation(fields: [messageId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_message_attachments_message")
+  storedObject StoredObject? @relation(fields: [storedObjectId], references: [id], onUpdate: NoAction, onDelete: Restrict, map: "fk_community_message_attachments_object")
 
   @@index([messageId, id], map: "idx_community_message_attachments_message")
   @@map("message_attachments")

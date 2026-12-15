@@ -44,9 +44,7 @@ function descriptors(req, kind) {
   const discriminator = guestSession(req) ?? `ip:${ipAddress(req)}`;
   return [
     { key: `public-read:g:${discriminator}`, limit: settings.rateLimit.maxPublicReads },
-    ...(kind === 'search'
-      ? [{ key: `search:g:${discriminator}`, limit: settings.rateLimit.maxPublicSearches }]
-      : []),
+    ...(kind === 'search' ? [{ key: `search:g:${discriminator}`, limit: settings.rateLimit.maxPublicSearches }] : []),
     { key: `public-read:ip:${ipAddress(req)}`, limit: settings.rateLimit.maxPublicIpReads },
   ];
 }
@@ -85,10 +83,12 @@ async function rateLimit(req, res, next) {
       if (count > descriptor.limit) {
         res.set('Retry-After', String(Math.max(1, Math.ceil((expiresAt - now) / 1000))));
         const publicRead = ['public-read', 'search'].includes(kind);
-        return next(errors.tooMany(
-          publicRead ? 'PUBLIC_READ_RATE_LIMIT_EXCEEDED' : 'RATE_LIMIT_EXCEEDED',
-          publicRead ? 'Лимит просмотра исчерпан' : 'Слишком много запросов',
-        ));
+        return next(
+          errors.tooMany(
+            publicRead ? 'PUBLIC_READ_RATE_LIMIT_EXCEEDED' : 'RATE_LIMIT_EXCEEDED',
+            publicRead ? 'Лимит просмотра исчерпан' : 'Слишком много запросов',
+          ),
+        );
       }
     }
     return next();
@@ -99,6 +99,9 @@ async function rateLimit(req, res, next) {
 }
 
 module.exports = rateLimit;
+module.exports.prune = () => {
+  for (const [key, bucket] of buckets) if (bucket.expiresAt <= Date.now()) buckets.delete(key);
+};
 module.exports.classify = classify;
 module.exports.bucketKey = bucketKey;
 module.exports.descriptors = descriptors;

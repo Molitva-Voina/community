@@ -10,7 +10,7 @@ model ModerationEvent {
   metadata    Json             @default("{}") @db.JsonB
   createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  report Report? @relation(fields: [reportId], references: [id], onDelete: SetNull, map: "fk_community_moderation_events_report")
+  report Report? @relation(fields: [reportId], references: [id], onUpdate: NoAction, onDelete: SetNull, map: "fk_community_moderation_events_report")
 
   @@index([targetType, targetId, createdAt(sort: Desc)], map: "idx_community_moderation_events_target")
   @@index([actorUserId, createdAt(sort: Desc)], map: "idx_community_moderation_events_actor")

@@ -9,7 +9,7 @@ model ConversationStatusEvent {
   reason             String?
   createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, map: "fk_community_conversation_events_conversation")
+  conversation Conversation @relation(fields: [conversationId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_conversation_events_conversation")
 
   @@index([conversationId, createdAt(sort: Desc)], map: "idx_community_conversation_events_created")
   @@map("conversation_status_events")

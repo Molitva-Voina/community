@@ -13,7 +13,11 @@ router.use(authenticate);
 router.get(
   '/conversations',
   asyncHandler(async (req, res) => {
-    const data = await conversations.listUserConversations(req.auth.actorUserId, req.query);
+    const data = await conversations.listUserConversations(
+      req.auth.actorUserId,
+      req.query,
+      req.query.type === 'DIRECT' ? 'DIRECT' : undefined,
+    );
     ok(res, req, data.items, { nextCursor: data.nextCursor });
   }),
 );

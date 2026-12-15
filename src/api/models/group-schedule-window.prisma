@@ -10,7 +10,7 @@ model GroupScheduleWindow {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  group Group @relation(fields: [groupId], references: [id], onUpdate: NoAction, onDelete: Cascade, map: "fk_community_group_schedule_group")
 
   @@unique([groupId, weekday, startMinute, endMinute], map: "uq_community_group_schedule_window")
   @@index([groupId, weekday, startMinute], map: "idx_community_group_schedule_order")

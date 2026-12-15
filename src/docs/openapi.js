@@ -250,14 +250,36 @@ function successSchema(method, path) {
   const match = responseItemSchemas.get(`${method} ${path}`);
   if (!match) return { $ref: '#/components/schemas/Success' };
   const [name, list] = match;
+  const item = { $ref: `#/components/schemas/${name}` };
+  const array = { type: 'array', items: item };
+  const schedulePage = {
+    type: 'object',
+    required: ['items', 'complete', 'next'],
+    properties: {
+      items: { ...array, maxItems: 100 },
+      complete: { type: 'boolean' },
+      next: { type: 'string', nullable: true },
+      version: { type: 'string', description: 'Верхняя граница изменений для всех страниц' },
+      removed: { type: 'array', items: { type: 'string' }, description: 'Группы без действующего расписания' },
+    },
+  };
   return {
     type: 'object',
     additionalProperties: false,
     required: ['data', 'meta'],
     properties: {
-      data: list
-        ? { type: 'array', items: { $ref: `#/components/schemas/${name}` } }
-        : { $ref: `#/components/schemas/${name}` },
+      data:
+        name === 'AutomaticPrayerSchedule'
+          ? {
+              oneOf: [
+                array,
+                schedulePage,
+                { type: 'object', required: ['disabled'], properties: { disabled: { type: 'boolean', enum: [true] } } },
+              ],
+            }
+          : list
+            ? array
+            : item,
       meta: { $ref: '#/components/schemas/ResponseMeta' },
     },
   };
@@ -275,7 +297,33 @@ for (const [method, path, summary] of endpointRows) {
   }));
   const scheduleFeed = path === '/internal/v1/automatic-prayer-schedules';
   if (scheduleFeed)
-    parameters.push({ name: 'groupId', in: 'query', schema: { type: 'string', pattern: '^[1-9][0-9]*$' } });
+    parameters.push(
+      { name: 'groupId', in: 'query', schema: { type: 'string', pattern: '^[1-9][0-9]*$' } },
+      {
+        name: 'since',
+        in: 'query',
+        description: 'Изменения после версии. Для полной сверки передайте 0.',
+        schema: { type: 'string', pattern: '^[0-9]+$' },
+      },
+      {
+        name: 'until',
+        in: 'query',
+        description: 'Версия первой страницы до завершения прохода',
+        schema: { type: 'string', pattern: '^[0-9]+$' },
+      },
+      {
+        name: 'paged',
+        in: 'query',
+        description: 'Возвращать страницы с признаком полноты',
+        schema: { type: 'string', enum: ['1'] },
+      },
+      {
+        name: 'after',
+        in: 'query',
+        description: 'Значение next из предыдущей страницы',
+        schema: { type: 'string', pattern: '^[1-9][0-9]*$' },
+      },
+    );
   else if (method === 'get' && path.includes('/v1/'))
     parameters.push(
       { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },

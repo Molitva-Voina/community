@@ -1,0 +1,8 @@
+/// One latest revision per group. Survives deletion to invalidate downstream caches.
+model ScheduleChange {
+  groupId  BigInt @id @map("group_id")
+  revision BigInt @unique @default(autoincrement())
+
+  @@map("schedule_changes")
+  @@schema("community")
+}

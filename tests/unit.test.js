@@ -244,12 +244,14 @@ test('miracle JSON import validates a bounded editorial batch', () => {
   );
   assert.throws(() => normalizeMiracleImport({ items: [] }));
   assert.throws(() => normalizeMiracleImport({ items: [{ title: 'Мало', body: 'Слишком коротко' }] }));
-  assert.doesNotThrow(() => normalizeMiracleImport({
-    items: Array.from({ length: 325 }, (_, index) => ({
-      title: `Свидетельство номер ${index + 1}`,
-      body: 'Подготовленный редакцией текст свидетельства о чудесной помощи в годы войны.',
-    })),
-  }));
+  assert.doesNotThrow(() =>
+    normalizeMiracleImport({
+      items: Array.from({ length: 325 }, (_, index) => ({
+        title: `Свидетельство номер ${index + 1}`,
+        body: 'Подготовленный редакцией текст свидетельства о чудесной помощи в годы войны.',
+      })),
+    }),
+  );
 });
 
 test('only an active owner or explicitly appointed author can publish', async () => {
@@ -574,4 +576,15 @@ test('Identity RabbitMQ envelope maps only the allowlisted v1 routing key', () =
   assert.equal(event.type, 'user.blocked');
   assert.equal(event.userId, 42n);
   assert.throws(() => parseEnvelope(content, 'identity.account.deleted.v1'), /routing key/);
+});
+
+test('unknown or malformed integration events fail before any outbox write', async () => {
+  const { record } = require('../src/integrations/event-publisher');
+  const tx = { outboxEvent: { create: () => assert.fail('unexpected write') } };
+  await assert.rejects(record(tx, 'community.message.created', { groupId: '1' }), /Unknown integration event/);
+  await assert.rejects(record(tx, 'community.post.published.v1', { groupId: '1' }), /Invalid payload/);
+  await assert.rejects(
+    record(tx, 'community.group.updated.v1', { groupId: '1', change: 'weekly_schedule' }),
+    /Invalid payload/,
+  );
 });

@@ -222,12 +222,11 @@ async function createComment(postId, auth, body) {
   await requireGroupMember(prisma, post.groupId, auth);
   return prisma.$transaction(async (tx) => {
     const comment = await tx.postComment.create({
-      data: { postId, authorUserId: auth.actorUserId, body: moderateUserText(v.string(body.body, 'body', { min: 1, max: 5000 }), 'body') },
-    });
-    await eventPublisher.record(tx, 'community.comment.created', {
-      commentId: String(comment.id),
-      postId: String(postId),
-      actorUserId: String(auth.actorUserId),
+      data: {
+        postId,
+        authorUserId: auth.actorUserId,
+        body: moderateUserText(v.string(body.body, 'body', { min: 1, max: 5000 }), 'body'),
+      },
     });
     return comment;
   });

@@ -12,4 +12,4 @@ if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.__communityPrisma = prisma;
 }
 
-module.exports = prisma;
+module.exports = require('./command-transaction').scopedClient(prisma);
