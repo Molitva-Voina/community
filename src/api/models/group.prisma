@@ -5,6 +5,7 @@ model Group {
   createdByUserId       BigInt      @map("created_by_user_id") @db.BigInt
   churchAccountUserId   BigInt?     @unique(map: "uq_community_groups_church_account") @map("church_account_user_id") @db.BigInt
   timezone              String?     @db.VarChar(255)
+  tagIds                Int[]       @default([]) @map("tag_ids")
   name                  String      @db.VarChar(100)
   description           String?
   allowComments         Boolean     @default(true) @map("allow_comments")
@@ -34,6 +35,7 @@ model Group {
 
   @@index([createdByUserId, createdAt(sort: Desc)], map: "idx_community_groups_creator")
   @@index([status, updatedAt(sort: Desc)], map: "idx_community_groups_status")
+  @@index([tagIds], type: Gin, map: "idx_community_groups_tags")
   @@map("groups")
   @@schema("community")
 }

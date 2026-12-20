@@ -7,6 +7,7 @@ const PUBLIC_GROUP_WHERE = Object.freeze({
 });
 
 const PUBLIC_GROUP_SELECT = Object.freeze({
+  tagIds: true,
   id: true,
   name: true,
   description: true,
@@ -102,6 +103,7 @@ function mapGroup(row, membership = undefined) {
   const value = {
     id: row.id,
     name: row.name,
+    tagIds: row.tagIds ?? [],
     description: row.description ?? null,
     groupType: row.groupType,
     timezone: row.timezone ?? null,

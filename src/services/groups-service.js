@@ -1,4 +1,5 @@
 const { randomBytes, createHash } = require('node:crypto');
+const { groupTags, tagFilter } = require('./catalog-tags');
 const prisma = require('../config/prisma');
 const { errors } = require('../errors/app-error');
 const v = require('../utils/validation');
@@ -105,6 +106,7 @@ async function listPublicGroups(query, auth = null) {
       status: 'ACTIVE',
       deletedAt: null,
       ...(authenticated ? (groupType ? { groupType } : {}) : { groupType: 'PUBLIC' }),
+      ...tagFilter(query.tagId),
       ...cursorWhere(pagination.cursor),
       ...(q
         ? {
@@ -147,7 +149,7 @@ async function listMyGroups(actorUserId, query) {
     where: {
       userId: actorUserId,
       status: 'ACTIVE',
-      group: { status: 'ACTIVE', deletedAt: null },
+      group: { status: 'ACTIVE', deletedAt: null, ...tagFilter(query.tagId) },
       ...cursorWhere(pagination.cursor, 'groupId'),
     },
     orderBy: [{ groupId: 'desc' }],
@@ -225,6 +227,7 @@ async function createGroup(actorUserId, body) {
     groupType: v.enumValue(body.groupType ?? 'PUBLIC', 'groupType', GROUP_TYPES),
     allowComments: body.allowComments == null ? true : v.boolean(body.allowComments, 'allowComments'),
     createdByUserId: actorUserId,
+    ...(await groupTags(body.tagIds)),
   };
   const group = await prisma.$transaction(async (tx) => {
     const created = await tx.group.create({ data });
@@ -282,6 +285,7 @@ async function createChurchGroup(auth, body, verifiedOwner = null) {
     allowComments: body.allowComments == null ? true : v.boolean(body.allowComments, 'allowComments'),
     createdByUserId: auth.actorUserId,
     churchAccountUserId: ownerUserId,
+    ...(await groupTags(body.tagIds)),
     timezone,
   };
   return prisma.$transaction(async (tx) => {
@@ -322,9 +326,9 @@ async function createCommunity(auth, body) {
 async function updateGroup(groupId, auth, body) {
   v.object(body);
   const { group } = await requireGroupOwner(prisma, groupId, auth);
-  const data = {};
+  const data = await groupTags(body.tagIds);
   if ('name' in body) data.name = moderateUserText(v.string(body.name, 'name', { min: 1, max: 100 }), 'name');
-  if ('description' in body) data.description = moderateUserText(v.string(body.description, 'description', { min: 1, max: 5000 }), 'description');
+  if ('description' in body) data.description = body.description === null ? null : moderateUserText(v.string(body.description, 'description', { min: 1, max: 5000 }), 'description');
   if ('groupType' in body) data.groupType = v.enumValue(body.groupType, 'groupType', GROUP_TYPES);
   if ('allowComments' in body) data.allowComments = v.boolean(body.allowComments, 'allowComments');
   if ('timezone' in body) {
@@ -338,6 +342,11 @@ async function updateGroup(groupId, auth, body) {
   }
   if (!Object.keys(data).length) throw errors.badRequest('EMPTY_UPDATE', 'Нет полей для изменения');
   return prisma.$transaction(async (tx) => {
+    if (data.tagIds) {
+      await tx.$queryRaw`SELECT id FROM community.groups WHERE id = ${groupId} FOR UPDATE`;
+      const current = await requireGroupOwner(tx, groupId, auth);
+      if (current.group.status !== 'ACTIVE' || current.group.deletedAt) throw errors.notFound();
+    }
     const updated = await tx.group.update({ where: { id: groupId }, data });
     if (data.timezone && data.timezone !== group.timezone) {
       await tx.moderationEvent.create({

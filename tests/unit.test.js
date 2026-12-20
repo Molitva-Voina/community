@@ -575,3 +575,19 @@ test('Identity RabbitMQ envelope maps only the allowlisted v1 routing key', () =
   assert.equal(event.userId, 42n);
   assert.throws(() => parseEnvelope(content, 'identity.account.deleted.v1'), /routing key/);
 });
+
+test('community tags require up to five unique dictionary ids and never accept arbitrary input', async (t) => {
+  const { groupTags, tagFilter } = require('../src/services/catalog-tags');
+  const lookup = t.mock.method(global, 'fetch', async () =>
+    global.Response.json({ data: [1, 2, 3, 4, 5].map((id) => ({ id })) }),
+  );
+  assert.deepEqual(await groupTags(), {});
+  assert.deepEqual(await groupTags([]), { tagIds: [] });
+  for (const input of [null, 'tag', [0], [1, 1], ['1'], [1, 2, 3, 4, 5, 6]])
+    await assert.rejects(groupTags(input), { code: 'VALIDATION_FAILED' });
+  assert.equal(lookup.mock.calls.length, 0);
+  assert.deepEqual(await groupTags([1, 2, 3, 4, 5]), { tagIds: [1, 2, 3, 4, 5] });
+  await assert.rejects(groupTags([9]), { code: 'VALIDATION_FAILED' });
+  assert.deepEqual(tagFilter('1'), { tagIds: { has: 1 } });
+  for (const id of ['', '0', '-1', '2147483648', ['1']]) assert.throws(() => tagFilter(id));
+});

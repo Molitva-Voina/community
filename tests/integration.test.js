@@ -306,3 +306,36 @@ test('guest SQL visibility, DTO allowlist and ordered Identity inbox flow', { sk
     await prisma.$disconnect();
   }
 });
+
+test(
+  'only the owner can set group tags, and published and personal lists filter by them',
+  { skip: !enabled },
+  async (t) => {
+    const db = require('../src/config/prisma');
+    const groups = require('../src/services/groups-service');
+    const owner = { actorUserId: 900000000401n, accountStatus: 'ACTIVE', permissions: new Set(), roles: new Set() };
+    const member = { ...owner, actorUserId: 900000000402n };
+    t.mock.method(global, 'fetch', async () => global.Response.json({ data: [1, 2, 3, 4, 5].map((id) => ({ id })) }));
+    const group = await groups.createGroup(owner.actorUserId, {
+      name: 'Тест тегов',
+      description: 'Тест каталога',
+      tagIds: [1],
+    });
+    try {
+      await groups.joinGroup(group.id, member.actorUserId);
+      await groups.changeMemberSettingsPermission(group.id, member.actorUserId, owner, true);
+      await assert.rejects(groups.updateGroup(group.id, member, { tagIds: [2] }), { code: 'RESOURCE_NOT_FOUND' });
+      await assert.rejects(groups.updateGroup(group.id, owner, { tagIds: [9] }), { code: 'VALIDATION_FAILED' });
+      await groups.updateGroup(group.id, owner, { tagIds: [1, 2, 3, 4, 5] });
+      const hasGroup = (result) => result.items.some((item) => item.id === group.id);
+      assert.equal(hasGroup(await groups.listPublicGroups({ tagId: '5' })), true);
+      assert.equal(hasGroup(await groups.listMyGroups(member.actorUserId, { tagId: '5' })), true);
+      assert.deepEqual((await groups.getGroup(group.id, null)).tagIds, [1, 2, 3, 4, 5]);
+      await groups.updateGroup(group.id, owner, { tagIds: [] });
+      assert.equal(hasGroup(await groups.listPublicGroups({ tagId: '5' })), false);
+    } finally {
+      await db.group.delete({ where: { id: group.id } });
+      await db.$disconnect();
+    }
+  },
+);

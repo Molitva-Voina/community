@@ -281,9 +281,15 @@ for (const [method, path, summary] of endpointRows) {
       { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
       { name: 'cursor', in: 'query', schema: { type: 'string' } },
     );
+  if (method === 'get' && ['/v1/groups', '/v1/groups/my'].includes(path))
+    parameters.push({ name: 'tagId', in: 'query', schema: { type: 'integer', minimum: 1 } });
   paths[path] ??= {};
   paths[path][method] = {
     summary,
+    ...((method === 'patch' && path === '/v1/groups/{groupId}') ||
+    (method === 'post' && ['/v1/groups', '/v1/admin/groups'].includes(path))
+      ? { description: 'tagIds — до пяти разных числовых id из /api/v1/library/tags. Изменять теги может владелец.' }
+      : {}),
     operationId: `${method}_${path.replace(/[^a-zA-Z0-9]+/g, '_')}`,
     security: scheduleFeed
       ? [{ prayerServiceAuth: [] }]
