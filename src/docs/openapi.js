@@ -283,6 +283,8 @@ for (const [method, path, summary] of endpointRows) {
     );
   if (method === 'get' && ['/v1/groups', '/v1/groups/my'].includes(path))
     parameters.push({ name: 'tagId', in: 'query', schema: { type: 'integer', minimum: 1 } });
+  if (method === 'get' && path === '/v1/groups')
+    parameters.push({ name: 'activity', in: 'query', schema: { type: 'string', enum: ['30d'] } });
   paths[path] ??= {};
   paths[path][method] = {
     summary,

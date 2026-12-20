@@ -1,5 +1,6 @@
 const { randomBytes, createHash } = require('node:crypto');
 const { groupTags, tagFilter } = require('./catalog-tags');
+const { activityForGroups } = require('./group-activity');
 const prisma = require('../config/prisma');
 const { errors } = require('../errors/app-error');
 const v = require('../utils/validation');
@@ -137,9 +138,11 @@ async function listPublicGroups(query, auth = null) {
     },
   });
   const paged = result(rows, pagination.limit);
+  const items = paged.items.map((row) => mapGroup(row, authenticated ? (row.members?.[0] ?? null) : undefined));
+  if (query.activity === '30d') await activityForGroups(items, prisma);
   return {
     ...paged,
-    items: paged.items.map((row) => mapGroup(row, authenticated ? (row.members?.[0] ?? null) : undefined)),
+    items,
   };
 }
 
