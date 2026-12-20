@@ -591,3 +591,104 @@ test('community tags require up to five unique dictionary ids and never accept a
   assert.deepEqual(tagFilter('1'), { tagIds: { has: 1 } });
   for (const id of ['', '0', '-1', '2147483648', ['1']]) assert.throws(() => tagFilter(id));
 });
+
+function mockQueries(t, queries) {
+  const prisma = require('../src/config/prisma');
+  for (const [model, methods] of Object.entries(queries)) {
+    const original = prisma[model].findMany;
+    t.after(() => { prisma[model].findMany = original; });
+    prisma[model].findMany = methods.findMany;
+  }
+}
+
+test('community search applies founder ownership, visibility and membership before pagination', async (t) => {
+  const identity = require('../src/integrations/identity-client');
+  const groups = require('../src/services/groups-service');
+  const { encodeCursor } = require('../src/utils/pagination');
+  const matching = new Map([[21n, 'Храм Покрова'], [22n, 'Отец Покровский']]);
+  t.mock.method(identity, 'searchCommunityFounders', async (q) => {
+    assert.equal(q, 'Покров');
+    return matching;
+  });
+  const expectedMatch = [
+    { name: { contains: 'Покров', mode: 'insensitive' } },
+    { description: { contains: 'Покров', mode: 'insensitive' } },
+    { churchAccountUserId: { in: [21n, 22n] } },
+    { churchAccountUserId: null, createdByUserId: { in: [21n, 22n] } },
+  ];
+  const tx = {
+    group: {
+      async findMany({ where, take, select }) {
+        assert.equal(where.groupType, 'PUBLIC');
+        assert.equal(where.status, 'ACTIVE');
+        assert.equal(where.deletedAt, null);
+        assert.equal(where.id.lt, 10n);
+        assert.deepEqual(where.tagIds, { has: 4 });
+        assert.deepEqual(where.OR, expectedMatch);
+        assert.ok(select.churchAccountUserId && select.createdByUserId);
+        assert.equal(take, 3);
+        return [
+          { id: 8n, churchAccountUserId: 21n, createdByUserId: 22n, coverStoredObjectId: 123n },
+          { id: 7n, churchAccountUserId: 25n, createdByUserId: 22n },
+          { id: 6n, churchAccountUserId: null, createdByUserId: 22n },
+        ];
+      },
+    },
+    groupMember: {
+      async findMany({ where }) {
+        assert.equal(where.userId, 5n);
+        assert.equal(where.status, 'ACTIVE');
+        assert.equal(where.groupId.lt, 10n);
+        assert.deepEqual(where.group, { status: 'ACTIVE', deletedAt: null, tagIds: { has: 4 }, OR: expectedMatch });
+        return [{ canFulfillPrayerRequests: true, group: { id: 6n, churchAccountUserId: null, createdByUserId: 22n, tagIds: [4] } }];
+      },
+    },
+  };
+  const query = { q: 'Покров', tagId: '4', limit: 2, cursor: encodeCursor({ id: 10n }) };
+  mockQueries(t, tx);
+  const catalog = await groups.listPublicGroups(query);
+  assert.equal(decodeCursor(catalog.nextCursor).id, 7n);
+  assert.equal(catalog.items[0].founderName, 'Храм Покрова');
+  assert.equal(catalog.items[1].founderName, undefined);
+  assert.equal(catalog.items[0].createdByUserId, undefined);
+  assert.equal(catalog.items[0].churchAccountUserId, undefined);
+  assert.equal(catalog.items[0].hasCover, true);
+  assert.equal(catalog.items[0].coverStoredObjectId, undefined);
+  assert.equal(catalog.items[1].hasCover, false);
+  const own = await groups.listMyGroups(5n, query);
+  assert.equal(own.items[0].membership.canFulfillPrayerRequests, true);
+  assert.deepEqual(own.items[0].tagIds, [4]);
+  assert.equal(own.items[0].founderName, 'Отец Покровский');
+});
+
+test('when Identity is down, community name and description still work with a partial-result flag', async (t) => {
+  const identity = require('../src/integrations/identity-client');
+  const groups = require('../src/services/groups-service');
+  const { errors } = require('../src/errors/app-error');
+  t.mock.method(identity, 'searchCommunityFounders', async () => {
+    throw errors.unavailable('DEPENDENCY_UNAVAILABLE');
+  });
+  const tx = { group: { findMany: async ({ where }) => {
+    assert.equal(where.OR.length, 2);
+    assert.equal(where.OR[0].name.contains, 'Мир');
+    return [{ id: 5n, name: 'Мир' }];
+  } } };
+  mockQueries(t, tx);
+  const result = await groups.listPublicGroups({ q: 'Мир' });
+  assert.equal(result.founderSearchUnavailable, true);
+  assert.equal(result.items[0].name, 'Мир');
+});
+
+test('miracle search is restricted to published stories and retains the cursor', async (t) => {
+  const { encodeCursor } = require('../src/utils/pagination');
+  const { listPublic } = require('../src/services/miracles-service');
+  const tx = { miracle: { findMany: async ({ where, cursor, skip }) => {
+    const contains = { contains: 'Мир\\_', mode: 'insensitive' };
+    assert.deepEqual(where, { status: 'PUBLISHED', OR: [{ title: contains }, { body: contains }] });
+    assert.equal(cursor.id, 9n);
+    assert.equal(skip, 1);
+    return [];
+  } } };
+  mockQueries(t, tx);
+  await listPublic({ q: 'Мир_', cursor: encodeCursor({ id: 9n }) });
+});

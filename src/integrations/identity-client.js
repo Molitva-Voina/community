@@ -1,3 +1,4 @@
+const { URLSearchParams } = require('node:url');
 const settings = require('../config/settings');
 const { errors } = require('../errors/app-error');
 const { requestJson } = require('./http');
@@ -46,6 +47,34 @@ async function resolvePublicProfiles(userIds) {
   }
 }
 
+async function searchCommunityFounders(q) {
+  const unavailable = () => errors.unavailable('DEPENDENCY_UNAVAILABLE', 'Поиск по основателям временно недоступен');
+  if (!settings.identity.baseUrl) throw unavailable();
+  const names = new Map();
+  let after;
+  do {
+    const params = new URLSearchParams({ q });
+    if (after) params.set('after', after);
+    const response = await requestJson(
+      `${settings.identity.baseUrl}/internal/v1/users/community-founders?${params}`,
+      { headers: headers(['identity.users.context.read']) },
+      settings.identity.timeoutMs,
+      'Identity Service',
+    );
+    const page = response?.data;
+    if (!Array.isArray(page?.items)) throw unavailable();
+    if (page.nextCursor && (!/^[1-9]\d*$/.test(page.nextCursor) || BigInt(page.nextCursor) <= BigInt(after || 0))) {
+      throw unavailable();
+    }
+    for (const founder of page.items) {
+      if (!/^[1-9]\d*$/.test(founder?.id) || typeof founder.name !== 'string') throw unavailable();
+      names.set(BigInt(founder.id), founder.name);
+    }
+    after = page.nextCursor;
+  } while (after);
+  return names;
+}
+
 async function getAuthorizationContext(userId) {
   if (!settings.identity.baseUrl) throw errors.unavailable('DEPENDENCY_UNAVAILABLE', 'Identity Service не настроен');
   const payload = await requestJson(
@@ -62,4 +91,4 @@ async function getAuthorizationContext(userId) {
   };
 }
 
-module.exports = { verifyUserAvailability, resolvePublicProfiles, getAuthorizationContext };
+module.exports = { searchCommunityFounders, verifyUserAvailability, resolvePublicProfiles, getAuthorizationContext };

@@ -30,16 +30,16 @@ router.get(
   '/groups',
   optionalAuthenticate,
   asyncHandler(async (req, res) => {
-    const data = await groups.listPublicGroups(req.query, req.auth);
-    ok(res, req, data.items, { nextCursor: data.nextCursor });
+    const { items, nextCursor, founderSearchUnavailable } = await groups.listPublicGroups(req.query, req.auth);
+    ok(res, req, items, { nextCursor, founderSearchUnavailable });
   }),
 );
 router.get(
   '/groups/my',
   authenticate,
   asyncHandler(async (req, res) => {
-    const data = await groups.listMyGroups(req.auth.actorUserId, req.query);
-    ok(res, req, data.items, { nextCursor: data.nextCursor });
+    const { items, nextCursor, founderSearchUnavailable } = await groups.listMyGroups(req.auth.actorUserId, req.query);
+    ok(res, req, items, { nextCursor, founderSearchUnavailable });
   }),
 );
 router.get(

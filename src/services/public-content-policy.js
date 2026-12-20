@@ -16,6 +16,7 @@ const PUBLIC_GROUP_SELECT = Object.freeze({
   allowComments: true,
   autoPrayerSchedule: true,
   churchAccountUserId: true,
+  coverStoredObjectId: true,
   createdAt: true,
   updatedAt: true,
   _count: {
@@ -112,6 +113,7 @@ function mapGroup(row, membership = undefined) {
     isChurchCommunity: row.churchAccountUserId != null,
     avatarUrl: null,
     coverUrl: null,
+    hasCover: row.coverStoredObjectId != null,
     memberCount: row._count?.members ?? 0,
     postCount: row._count?.posts ?? 0,
     createdAt: row.createdAt,

@@ -278,6 +278,15 @@ for (const [method, path, summary] of endpointRows) {
     schema: { type: 'string', pattern: '^[1-9][0-9]*$' },
     example: '123',
   }));
+  if (method === 'get' && ['/v1/groups', '/v1/groups/my', '/v1/miracles'].includes(path)) {
+    const miracles = path === '/v1/miracles';
+    parameters.push({
+      name: 'q',
+      in: 'query',
+      description: miracles ? 'Заголовок или текст свидетельства' : 'Название, описание, имя основателя или храм',
+      schema: { type: 'string', minLength: 1, maxLength: miracles ? 150 : 100 },
+    });
+  }
   const scheduleFeed = path === '/internal/v1/automatic-prayer-schedules';
   if (scheduleFeed)
     parameters.push({ name: 'groupId', in: 'query', schema: { type: 'string', pattern: '^[1-9][0-9]*$' } });
@@ -456,7 +465,11 @@ module.exports = {
         type: 'object',
         additionalProperties: false,
         required: ['requestId'],
-        properties: { requestId: { type: 'string', format: 'uuid' }, nextCursor: { type: ['string', 'null'] } },
+        properties: {
+          requestId: { type: 'string', format: 'uuid' },
+          nextCursor: { type: ['string', 'null'] },
+          founderSearchUnavailable: { type: 'boolean', description: 'Поиск сообществ выполнен без имён основателей' },
+        },
       },
       IdentityEvent: {
         type: 'object',
@@ -524,6 +537,7 @@ module.exports = {
           'updatedAt',
         ],
         properties: {
+          founderName: { type: 'string', description: 'Публичное имя основателя при совпадении с запросом' },
           id: { type: 'string' },
           name: { type: 'string' },
           description: { type: ['string', 'null'] },
@@ -539,6 +553,7 @@ module.exports = {
           isChurchCommunity: { type: 'boolean' },
           avatarUrl: { type: ['string', 'null'], format: 'uri' },
           coverUrl: { type: ['string', 'null'], format: 'uri' },
+          hasCover: { type: 'boolean', description: 'У сообщества есть обложка' },
           memberCount: { type: 'integer', minimum: 0 },
           postCount: { type: 'integer', minimum: 0 },
           createdAt: { type: 'string', format: 'date-time' },

@@ -95,8 +95,14 @@ async function profilesFor(rows) {
 
 async function listPublic(query) {
   const paging = page(query);
+  const where = { status: 'PUBLISHED' };
+  if (query.q) {
+    const q = v.string(query.q, 'q', { min: 1, max: 150 });
+    const contains = { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' };
+    where.OR = [{ title: contains }, { body: contains }];
+  }
   const rows = await prisma.miracle.findMany({
-    where: { status: 'PUBLISHED' },
+    where,
     orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
     take: paging.take,
     ...(paging.cursor ? { cursor: { id: paging.cursor.id }, skip: 1 } : {}),
