@@ -4,7 +4,7 @@ const v = require('../utils/validation');
 const { moderateUserText } = require('../utils/user-text');
 const { errors } = require('../errors/app-error');
 const { page, result } = require('../utils/pagination');
-const { requireGroupVisible, requirePrayerRequestModerator } = require('./access');
+const { requireGroupVisible, requireGroupMember, isOwner, requirePrayerRequestModerator } = require('./access');
 const { loadProfileMap, neutralProfile } = require('./public-content-policy');
 
 const topicManagementPermissions = ['prayer.moderation.manage', 'prayer.requests.manage', 'community.content.moderate'];
@@ -257,17 +257,18 @@ async function review(groupId, requestId, auth, approved, rawReason) {
   return prisma.$transaction(async (tx) => {
     const current = await tx.prayerRequest.findFirst({ where: { id: requestId, groupId } });
     if (!current) throw errors.notFound();
-    if (current.status !== 'PENDING') {
-      throw errors.conflict('PRAYER_REQUEST_ALREADY_REVIEWED', 'Прошение уже промодерировано');
-    }
-    const row = await tx.prayerRequest.update({
-      where: { id: requestId },
+    const changed = await tx.prayerRequest.updateMany({
+      where: { id: requestId, groupId, status: 'PENDING' },
       data: {
         status: approved ? 'OPEN' : 'REJECTED',
         moderatedByUserId: auth.actorUserId,
         moderatedAt: new Date(),
         moderationReason: reason,
       },
+    });
+    if (changed.count !== 1) throw errors.conflict('PRAYER_REQUEST_ALREADY_REVIEWED', 'Прошение уже промодерировано');
+    const row = await tx.prayerRequest.findUniqueOrThrow({
+      where: { id: requestId },
       include: { topic: true, group: { select: { id: true, name: true } } },
     });
     await tx.moderationEvent.create({
@@ -290,16 +291,73 @@ async function close(groupId, requestId, auth) {
   if (row.requestedByUserId !== auth.actorUserId) {
     await requirePrayerRequestModerator(prisma, groupId, auth);
   }
-  if (row.status !== 'OPEN') throw errors.conflict('PRAYER_REQUEST_NOT_OPEN', 'Закрыть можно только открытое прошение');
-  const updated = await prisma.prayerRequest.update({
-    where: { id: requestId },
-    data: { status: 'CLOSED', closedAt: new Date() },
-    include: { topic: true, group: { select: { id: true, name: true } } },
+  return prisma.$transaction(async (tx) => {
+    const changed = await tx.prayerRequest.updateMany({
+      where: { id: requestId, groupId, status: 'OPEN' },
+      data: { status: 'CLOSED', closedAt: new Date() },
+    });
+    if (changed.count !== 1) throw errors.conflict('PRAYER_REQUEST_NOT_OPEN', 'Закрыть можно только открытое прошение');
+    return privateDto(
+      await tx.prayerRequest.findUniqueOrThrow({
+        where: { id: requestId },
+        include: { topic: true, group: { select: { id: true, name: true } } },
+      }),
+    );
   });
-  return privateDto(updated);
+}
+
+
+async function fulfill(groupId, requestId, auth) {
+  return prisma.$transaction(async (tx) => {
+    // Serialize with changes of owner, delegation, or membership.
+    await tx.$queryRaw`SELECT id FROM community.groups WHERE id = ${groupId} FOR SHARE`;
+    await tx.$queryRaw`SELECT user_id FROM community.group_members
+      WHERE group_id = ${groupId} AND user_id = ${auth.actorUserId} FOR SHARE`;
+    const { group, member } = await requireGroupMember(tx, groupId, auth);
+    if (group.deletedAt || (!isOwner(member) && !member.canFulfillPrayerRequests)) throw errors.notFound();
+    const closedAt = new Date();
+    const changed = await tx.prayerRequest.updateMany({
+      where: { id: requestId, groupId, status: 'OPEN' },
+      data: { status: 'FULFILLED', fulfilledByUserId: auth.actorUserId, closedAt },
+    });
+    if (!changed.count) {
+      const row = await tx.prayerRequest.findFirst({ where: { id: requestId, groupId }, select: { id: true } });
+      if (!row) throw errors.notFound();
+      throw errors.conflict('PRAYER_REQUEST_NOT_OPEN', 'Прошение уже обработано или ещё не опубликовано');
+    }
+    const request = await tx.prayerRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      select: { requestedByUserId: true, topic: { select: { name: true } } },
+    });
+    await tx.prayerFulfillmentNotice.create({
+      data: {
+        requestId,
+        recipientUserId: request.requestedByUserId,
+        groupName: group.name,
+        topicName: request.topic?.name ?? 'Личное прошение',
+      },
+    });
+    return { id: String(requestId), status: 'FULFILLED', closedAt };
+  });
+}
+
+function pendingFulfillments() {
+  return prisma.prayerFulfillmentNotice.findMany({ orderBy: { requestId: 'asc' }, take: 50 });
+}
+
+function acknowledgeFulfillments(body) {
+  v.object(body);
+  exact(body, new Set(['requestIds']));
+  const ids = body.requestIds;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 50) v.fail('requestIds', 'Укажите от 1 до 50 прошений');
+  const requestIds = ids.map((id) => v.id(id, 'requestIds'));
+  return prisma.prayerFulfillmentNotice.deleteMany({ where: { requestId: { in: requestIds } } });
 }
 
 module.exports = {
+  fulfill,
+  pendingFulfillments,
+  acknowledgeFulfillments,
   listTopics,
   listTopicsForManagement,
   createTopic,

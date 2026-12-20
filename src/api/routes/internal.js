@@ -10,7 +10,26 @@ const { listAutomaticPrayerSchedules } = require('../../services/group-schedule-
 const { features } = require('../../config/settings');
 const { errors } = require('../../errors/app-error');
 
+const { pendingFulfillments, acknowledgeFulfillments } = require('../../services/prayer-requests-service');
+
 const router = express.Router();
+const fulfillmentAccess = asyncHandler(async (req, res, next) => {
+  const claims = await verifyPrayerServiceToken(bearerToken(req));
+  if (!claims.scopes.includes('community.prayer-fulfillments.deliver')) throw errors.forbidden();
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+router.get(
+  '/prayer-fulfillments',
+  fulfillmentAccess,
+  asyncHandler(async (req, res) => res.json(success(req, await pendingFulfillments()))),
+);
+router.post(
+  '/prayer-fulfillments/ack',
+  fulfillmentAccess,
+  express.json({ limit: '4kb' }),
+  asyncHandler(async (req, res) => res.json(success(req, await acknowledgeFulfillments(req.body)))),
+);
 router.get(
   '/automatic-prayer-schedules',
   asyncHandler(async (req, res) => {

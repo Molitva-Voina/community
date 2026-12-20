@@ -2,6 +2,7 @@ const express = require('express');
 const groups = require('../../services/groups-service');
 const schedule = require('../../services/group-schedule-service');
 const prayerRequests = require('../../services/prayer-requests-service');
+const { changePermissions } = require('../../services/member-permissions');
 const attachments = require('../../services/attachments-service');
 const { authenticate, optionalAuthenticate } = require('../../middleware/auth');
 const asyncHandler = require('../../utils/async-handler');
@@ -166,6 +167,21 @@ router.post(
   ),
 );
 router.post(
+  '/groups/:groupId/prayer-requests/:requestId/fulfill',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await prayerRequests.fulfill(
+        v.id(req.params.groupId, 'groupId'),
+        v.id(req.params.requestId, 'requestId'),
+        req.auth,
+      ),
+    ),
+  ),
+);
+router.post(
   '/groups/:groupId/prayer-requests/:requestId/close',
   authenticate,
   asyncHandler(async (req, res) =>
@@ -306,6 +322,17 @@ router.patch(
         req.body.role,
         req.body.reason,
       ),
+    ),
+  ),
+);
+router.patch(
+  '/groups/:groupId/members/:userId/permissions',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      req,
+      await changePermissions(v.id(req.params.groupId, 'groupId'), v.id(req.params.userId, 'userId'), req.auth, req.body),
     ),
   ),
 );

@@ -339,3 +339,96 @@ test(
     }
   },
 );
+
+test(
+  'owners can delegate fulfillment independently, with one notice across competing actions',
+  { skip: !enabled },
+  async () => {
+    const db = require('../src/config/prisma');
+    const groups = require('../src/services/groups-service');
+    const requests = require('../src/services/prayer-requests-service');
+    const { changePermissions } = require('../src/services/member-permissions');
+    const actor = (actorUserId) => ({ actorUserId, accountStatus: 'ACTIVE', permissions: new Set(), roles: new Set() });
+    const owner = actor(900000000401n);
+    const editor = actor(900000000402n);
+    const author = actor(900000000403n);
+    const group = await groups.createGroup(owner.actorUserId, {
+      name: 'Храм Покрова',
+      description: 'Проверка делегирования полномочий',
+      groupType: 'PUBLIC',
+    });
+    const gid = group.id;
+    const topic = await db.prayerRequestTopic.create({ data: { name: 'О здравии', code: 'test-fulfill-' + gid } });
+    const submit = async () => BigInt((await requests.create(gid, author, { topicId: String(topic.id) })).id);
+    const denied = { code: 'RESOURCE_NOT_FOUND' };
+    const delegation = { canFulfillPrayerRequests: true };
+    const update = (data) => changePermissions(gid, editor.actorUserId, owner, data);
+    try {
+      await groups.joinGroup(gid, editor.actorUserId);
+      await groups.joinGroup(gid, author.actorUserId);
+      const id = await submit();
+      await assert.rejects(() => requests.fulfill(gid, id, author), denied);
+      await assert.rejects(() => changePermissions(gid, owner.actorUserId, owner, delegation), denied);
+      await assert.rejects(() => changePermissions(gid, editor.actorUserId, editor, delegation), denied);
+      await assert.rejects(() => update({ ...delegation, role: 'OWNER' }), { code: 'VALIDATION_FAILED' });
+      await assert.rejects(() => update({ canFulfillPrayerRequests: 'false' }), { code: 'VALIDATION_FAILED' });
+      const flags = { canManageSettings: true, canCreatePrayer: true, canPublish: true, canEditSchedule: true };
+      assert.deepEqual(await update(flags), { ...flags, canFulfillPrayerRequests: false });
+      await assert.rejects(() => requests.fulfill(gid, id, editor), denied);
+      await assert.rejects(() => requests.fulfill(gid, id, { ...author, permissions: new Set(['*']) }), denied);
+      assert.deepEqual(await update(delegation), { ...flags, ...delegation });
+      assert.equal((await groups.getMembership(gid, editor.actorUserId)).canFulfillPrayerRequests, true);
+      await assert.rejects(() => requests.fulfill(gid, id + 10000000n, editor), denied);
+      const outcomes = await Promise.allSettled([requests.fulfill(gid, id, editor), requests.fulfill(gid, id, owner)]);
+      assert.equal(outcomes.filter((r) => r.status === 'fulfilled').length, 1);
+      assert.equal(outcomes.find((r) => r.status === 'rejected').reason.code, 'PRAYER_REQUEST_NOT_OPEN');
+      assert.deepEqual(outcomes.find((r) => r.status === 'fulfilled').value, {
+        id: String(id),
+        status: 'FULFILLED',
+        closedAt: (await db.prayerRequest.findUnique({ where: { id } })).closedAt,
+      });
+      await assert.rejects(() => requests.close(gid, id, author), { code: 'PRAYER_REQUEST_NOT_OPEN' });
+      assert.equal((await requests.listOpen(gid, author, {})).items.length, 0);
+      assert.equal((await requests.listMine(author, {})).items[0].status, 'FULFILLED');
+      const pending = await requests.pendingFulfillments();
+      assert.deepEqual(
+        pending.filter((item) => item.requestId === id),
+        [
+          {
+            requestId: id,
+            recipientUserId: author.actorUserId,
+            groupName: group.name,
+            topicName: topic.name,
+          },
+        ],
+      );
+      assert.deepEqual(await requests.acknowledgeFulfillments({ requestIds: [String(id)] }), { count: 1 });
+      assert.deepEqual(await requests.acknowledgeFulfillments({ requestIds: [String(id)] }), { count: 0 });
+      const custom = BigInt((await requests.create(gid, author, { customText: 'Прошу помолиться о моей семье' })).id);
+      await assert.rejects(() => requests.fulfill(gid, custom, editor), { code: 'PRAYER_REQUEST_NOT_OPEN' });
+      await requests.review(gid, custom, owner, true);
+      await requests.fulfill(gid, custom, editor);
+      assert.equal(
+        (await db.prayerFulfillmentNotice.findUnique({ where: { requestId: custom } })).topicName,
+        'Личное прошение',
+      );
+      await update({ canFulfillPrayerRequests: false });
+      const next = await submit();
+      await assert.rejects(() => requests.fulfill(gid, next, editor), denied);
+      await requests.fulfill(gid, next, owner);
+      const closed = await submit();
+      await requests.close(gid, closed, author);
+      await assert.rejects(() => requests.fulfill(gid, closed, owner), { code: 'PRAYER_REQUEST_NOT_OPEN' });
+      assert.equal(await db.prayerFulfillmentNotice.count({ where: { requestId: closed } }), 0);
+      await update(delegation);
+      await groups.leaveGroup(gid, editor.actorUserId);
+      await groups.joinGroup(gid, editor.actorUserId);
+      assert.equal((await groups.getMembership(gid, editor.actorUserId)).canFulfillPrayerRequests, false);
+    } finally {
+      await db.prayerFulfillmentNotice.deleteMany({ where: { recipientUserId: author.actorUserId } });
+      await db.group.delete({ where: { id: gid } });
+      await db.prayerRequestTopic.delete({ where: { id: topic.id } });
+      await db.$disconnect();
+    }
+  },
+);

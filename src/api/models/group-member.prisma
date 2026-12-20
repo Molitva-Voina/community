@@ -5,6 +5,7 @@ model GroupMember {
   status                GroupMemberStatus @default(ACTIVE)
   canPublish            Boolean           @default(false) @map("can_publish")
   canCreatePrayer       Boolean           @default(false) @map("can_create_prayer")
+  canFulfillPrayerRequests Boolean        @default(false) @map("can_fulfill_prayer_requests")
   canEditSchedule       Boolean           @default(false) @map("can_edit_schedule")
   canManageSettings     Boolean           @default(false) @map("can_manage_settings")
   invitedByUserId       BigInt?           @map("invited_by_user_id") @db.BigInt

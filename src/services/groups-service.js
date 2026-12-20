@@ -131,6 +131,7 @@ async function listPublicGroups(query, auth = null) {
                 canCreatePrayer: true,
                 canManageSettings: true,
                 canEditSchedule: true,
+                canFulfillPrayerRequests: true,
               },
             },
           }
@@ -165,6 +166,7 @@ async function listMyGroups(actorUserId, query) {
       canCreatePrayer: true,
       canManageSettings: true,
       canEditSchedule: true,
+      canFulfillPrayerRequests: true,
       group: { select: PUBLIC_GROUP_SELECT },
     },
   });
@@ -176,6 +178,7 @@ async function listMyGroups(actorUserId, query) {
       canCreatePrayer: row.canCreatePrayer,
       canManageSettings: row.canManageSettings,
       canEditSchedule: row.canEditSchedule,
+      canFulfillPrayerRequests: row.canFulfillPrayerRequests,
     }),
   );
   return result(normalized, pagination.limit);
@@ -198,6 +201,7 @@ async function getGroup(groupId, auth) {
                 canCreatePrayer: true,
                 canManageSettings: true,
                 canEditSchedule: true,
+                canFulfillPrayerRequests: true,
               },
               take: 1,
             },
@@ -215,6 +219,7 @@ async function getGroup(groupId, auth) {
           canCreatePrayer: group.members[0].canCreatePrayer,
           canManageSettings: group.members[0].canManageSettings,
           canEditSchedule: group.members[0].canEditSchedule,
+          canFulfillPrayerRequests: group.members[0].canFulfillPrayerRequests,
         }
       : null
     : undefined;
@@ -493,6 +498,7 @@ async function joinGroup(groupId, actorUserId) {
         canCreatePrayer: false,
         canManageSettings: false,
         canEditSchedule: false,
+        canFulfillPrayerRequests: false,
         joinedAt,
         leftAt: null,
         statusChangedByUserId: actorUserId,
@@ -532,6 +538,7 @@ async function leaveGroup(groupId, actorUserId) {
         canCreatePrayer: false,
         canManageSettings: false,
         canEditSchedule: false,
+        canFulfillPrayerRequests: false,
         leftAt: new Date(),
         statusChangedByUserId: actorUserId,
       },
@@ -566,6 +573,7 @@ async function listMembers(groupId, auth, query) {
       canCreatePrayer: true,
       canManageSettings: true,
       canEditSchedule: true,
+      canFulfillPrayerRequests: true,
     },
   });
   const cursorRows = rows.map((row) => ({ ...row, id: row.userId }));
@@ -752,7 +760,7 @@ async function changeMemberStatus(groupId, targetUserId, auth, status, reason) {
       data: {
         status,
         ...(['BLOCKED', 'REMOVED'].includes(status)
-          ? { canPublish: false, canCreatePrayer: false, canManageSettings: false, canEditSchedule: false }
+          ? { canPublish: false, canCreatePrayer: false, canManageSettings: false, canEditSchedule: false, canFulfillPrayerRequests: false }
           : {}),
         statusChangedByUserId: auth.actorUserId,
         statusReason: reason,
@@ -802,6 +810,7 @@ async function transferOwnership(groupId, targetUserId, auth, reason) {
         canCreatePrayer: false,
         canManageSettings: false,
         canEditSchedule: false,
+        canFulfillPrayerRequests: false,
       },
     });
     if (changed.count !== 1) throw errors.conflict('STATE_CONFLICT');
@@ -813,6 +822,7 @@ async function transferOwnership(groupId, targetUserId, auth, reason) {
         canCreatePrayer: false,
         canManageSettings: false,
         canEditSchedule: false,
+        canFulfillPrayerRequests: false,
       },
     });
     await tx.groupMemberEvent.create({
@@ -920,6 +930,7 @@ async function reviewJoinRequest(groupId, requestId, auth, approved, reason) {
           canCreatePrayer: false,
           canManageSettings: false,
           canEditSchedule: false,
+          canFulfillPrayerRequests: false,
           joinedAt: new Date(),
           leftAt: null,
         },
@@ -1026,6 +1037,7 @@ async function acceptInvitation(actorUserId, token) {
         canCreatePrayer: false,
         canManageSettings: false,
         canEditSchedule: false,
+        canFulfillPrayerRequests: false,
         joinedAt: new Date(),
         leftAt: null,
         invitedByUserId: invitation.createdByUserId,

@@ -192,6 +192,7 @@ function mapMember(row, profiles = new Map()) {
     canCreatePrayer: row.canCreatePrayer === true,
     canManageSettings: row.canManageSettings === true,
     canEditSchedule: row.canEditSchedule === true,
+    canFulfillPrayerRequests: row.canFulfillPrayerRequests === true,
   };
 }
 

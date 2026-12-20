@@ -26,6 +26,7 @@ model PrayerRequest {
   moderatedByUserId BigInt?             @map("moderated_by_user_id") @db.BigInt
   moderatedAt       DateTime?           @map("moderated_at") @db.Timestamptz(6)
   moderationReason  String?             @map("moderation_reason") @db.VarChar(1000)
+  fulfilledByUserId BigInt?             @map("fulfilled_by_user_id") @db.BigInt
   closedAt          DateTime?           @map("closed_at") @db.Timestamptz(6)
   createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -36,5 +37,16 @@ model PrayerRequest {
   @@index([groupId, status, createdAt(sort: Desc), id(sort: Desc)], map: "idx_community_prayer_requests_group_status")
   @@index([requestedByUserId, createdAt(sort: Desc), id(sort: Desc)], map: "idx_community_prayer_requests_requester")
   @@map("prayer_requests")
+  @@schema("community")
+}
+
+/// Removed only after Prayer durably saves the inbox item and the email job.
+model PrayerFulfillmentNotice {
+  requestId       BigInt @id @map("request_id") @db.BigInt
+  recipientUserId BigInt @map("recipient_user_id") @db.BigInt
+  groupName       String @map("group_name") @db.VarChar(100)
+  topicName       String @map("topic_name") @db.VarChar(120)
+
+  @@map("prayer_fulfillment_notices")
   @@schema("community")
 }

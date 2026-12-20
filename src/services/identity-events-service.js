@@ -71,6 +71,7 @@ async function applyEvent(tx, event) {
           canCreatePrayer: false,
           canManageSettings: false,
           canEditSchedule: false,
+          canFulfillPrayerRequests: false,
           statusChangedByUserId: null,
           statusReason: event.type,
           leftAt: membershipStatus === 'REMOVED' ? event.occurredAt : null,

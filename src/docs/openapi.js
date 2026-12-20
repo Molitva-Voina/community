@@ -31,6 +31,8 @@ const endpointRows = [
   ['get', '/v1/groups/{groupId}/prayer-requests/moderation', 'Очередь модерации молитвенных прошений'],
   ['post', '/v1/groups/{groupId}/prayer-requests/{requestId}/approve', 'Одобрить молитвенное прошение'],
   ['post', '/v1/groups/{groupId}/prayer-requests/{requestId}/reject', 'Отклонить молитвенное прошение'],
+  ['post', '/v1/groups/{groupId}/prayer-requests/{requestId}/fulfill', 'Удовлетворить открытое прошение'],
+  ['patch', '/v1/groups/{groupId}/members/{userId}/permissions', 'Изменить права участника'],
   ['post', '/v1/groups/{groupId}/prayer-requests/{requestId}/close', 'Закрыть молитвенное прошение'],
   ['put', '/v1/groups/{groupId}/schedule', 'Заменить еженедельное расписание молитв'],
   ['patch', '/v1/groups/{groupId}', 'Изменить группу'],
@@ -214,6 +216,8 @@ const responseItemSchemas = new Map([
   ['get /v1/groups/{groupId}/prayer-requests/moderation', ['PrayerRequestPrivate', true]],
   ['post /v1/groups/{groupId}/prayer-requests/{requestId}/approve', ['PrayerRequestPrivate', false]],
   ['post /v1/groups/{groupId}/prayer-requests/{requestId}/reject', ['PrayerRequestPrivate', false]],
+  ['post /v1/groups/{groupId}/prayer-requests/{requestId}/fulfill', ['PrayerRequestFulfilled', false]],
+  ['patch /v1/groups/{groupId}/members/{userId}/permissions', ['MemberPermissions', false]],
   ['post /v1/groups/{groupId}/prayer-requests/{requestId}/close', ['PrayerRequestPrivate', false]],
   ['get /v1/miracles', ['MiraclePublic', true]],
   ['get /v1/miracles/my', ['MiraclePrivate', true]],
@@ -231,6 +235,7 @@ const requestItemSchemas = new Map([
   ['patch /v1/admin/groups/{groupId}/timezone', 'AdminTimezoneUpdateRequest'],
   ['patch /v1/groups/{groupId}/members/{userId}/publishing', 'PublishingPermissionRequest'],
   ['patch /v1/groups/{groupId}/members/{userId}/prayer-permission', 'PrayerPermissionRequest'],
+  ['patch /v1/groups/{groupId}/members/{userId}/permissions', 'MemberPermissions'],
   ['patch /v1/groups/{groupId}/members/{userId}/schedule-permission', 'SchedulePermissionRequest'],
   ['patch /v1/groups/{groupId}/members/{userId}/settings-permission', 'SettingsPermissionRequest'],
   ['patch /v1/posts/{postId}/comments-visibility', 'PostCommentsVisibilityRequest'],
@@ -544,7 +549,7 @@ module.exports = {
               {
                 type: 'object',
                 additionalProperties: false,
-                required: ['role', 'status', 'canPublish', 'canCreatePrayer', 'canEditSchedule', 'canManageSettings'],
+                required: ['role', 'status', 'canPublish', 'canCreatePrayer', 'canEditSchedule', 'canManageSettings', 'canFulfillPrayerRequests'],
                 properties: {
                   role: { enum: ['OWNER', 'MODERATOR', 'MEMBER'] },
                   status: { enum: ['INVITED', 'ACTIVE', 'BLOCKED', 'LEFT', 'REMOVED'] },
@@ -552,6 +557,7 @@ module.exports = {
                   canCreatePrayer: { type: 'boolean' },
                   canEditSchedule: { type: 'boolean' },
                   canManageSettings: { type: 'boolean' },
+                  canFulfillPrayerRequests: { type: 'boolean' },
                 },
               },
             ],
@@ -753,8 +759,29 @@ module.exports = {
           },
           topic: { oneOf: [{ $ref: '#/components/schemas/PrayerRequestTopic' }, { type: 'null' }] },
           text: { type: 'string' },
-          status: { enum: ['PENDING', 'OPEN', 'REJECTED', 'CLOSED'], description: 'В публичной выдаче всегда OPEN' },
+          status: { enum: ['PENDING', 'OPEN', 'REJECTED', 'CLOSED', 'FULFILLED'], description: 'В публичной выдаче всегда OPEN' },
           createdAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      PrayerRequestFulfilled: {
+        type: 'object',
+        required: ['id', 'status', 'closedAt'],
+        properties: {
+          id: { type: 'string' },
+          status: { enum: ['FULFILLED'] },
+          closedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      MemberPermissions: {
+        type: 'object',
+        additionalProperties: false,
+        minProperties: 1,
+        properties: {
+          canPublish: { type: 'boolean' },
+          canCreatePrayer: { type: 'boolean' },
+          canEditSchedule: { type: 'boolean' },
+          canManageSettings: { type: 'boolean' },
+          canFulfillPrayerRequests: { type: 'boolean' },
         },
       },
       PrayerRequestPrivate: {
@@ -765,7 +792,7 @@ module.exports = {
             required: ['requester', 'moderationReason', 'moderatedAt', 'closedAt'],
             properties: {
               requester: { $ref: '#/components/schemas/PublicProfile' },
-              status: { enum: ['PENDING', 'OPEN', 'REJECTED', 'CLOSED'] },
+              status: { enum: ['PENDING', 'OPEN', 'REJECTED', 'CLOSED', 'FULFILLED'] },
               moderationReason: { type: ['string', 'null'] },
               moderatedAt: { type: ['string', 'null'], format: 'date-time' },
               closedAt: { type: ['string', 'null'], format: 'date-time' },
@@ -1023,7 +1050,7 @@ module.exports = {
       PublicMember: {
         type: 'object',
         additionalProperties: false,
-        required: ['user', 'role', 'canPublish', 'canCreatePrayer', 'canEditSchedule', 'canManageSettings'],
+        required: ['user', 'role', 'canPublish', 'canCreatePrayer', 'canEditSchedule', 'canManageSettings', 'canFulfillPrayerRequests'],
         properties: {
           user: { $ref: '#/components/schemas/PublicProfile' },
           role: { enum: ['OWNER', 'MODERATOR', 'MEMBER'] },
@@ -1031,6 +1058,7 @@ module.exports = {
           canCreatePrayer: { type: 'boolean' },
           canEditSchedule: { type: 'boolean' },
           canManageSettings: { type: 'boolean' },
+          canFulfillPrayerRequests: { type: 'boolean' },
         },
       },
       Error: {
