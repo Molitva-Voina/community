@@ -5,6 +5,15 @@ const amqp = require('amqplib');
 const sharp = require('sharp');
 
 const enabled = process.env.RUN_INTEGRATION_TESTS === 'true';
+
+test.beforeEach((t) => {
+  const request = global.fetch;
+  t.mock.method(global, 'fetch', async (url, options) => {
+    if (new URL(url).pathname === '/api/v1/library/tags')
+      return global.Response.json({ data: [1, 2, 3, 4, 5, 21].map((id) => ({ id })) });
+    return request(url, options);
+  });
+});
 const auth = (actorUserId) => ({
   actorUserId,
   roles: new Set(),
@@ -36,6 +45,7 @@ test('v8 MinIO upload, ClamAV, ACL and durable cleanup flow', { skip: !enabled }
   const ownerAuth = auth(owner);
   await storage.ensureBucket();
   const group = await groups.createGroup(owner, {
+    tagIds: [1],
     name: `storage-v8-${Date.now()}`,
     description: 'Интеграционная группа проверки файлов',
     groupType: 'PUBLIC',

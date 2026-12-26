@@ -581,8 +581,8 @@ test('community tags require up to five unique dictionary ids and never accept a
   const lookup = t.mock.method(global, 'fetch', async () =>
     global.Response.json({ data: [1, 2, 3, 4, 5].map((id) => ({ id })) }),
   );
-  assert.deepEqual(await groupTags(), {});
-  assert.deepEqual(await groupTags([]), { tagIds: [] });
+  await assert.rejects(groupTags(), { code: 'VALIDATION_FAILED' });
+  await assert.rejects(groupTags([]), { code: 'VALIDATION_FAILED' });
   for (const input of [null, 'tag', [0], [1, 1], ['1'], [1, 2, 3, 4, 5, 6]])
     await assert.rejects(groupTags(input), { code: 'VALIDATION_FAILED' });
   assert.equal(lookup.mock.calls.length, 0);

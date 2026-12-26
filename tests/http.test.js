@@ -56,7 +56,7 @@ test('health and OpenAPI endpoints expose stable contracts', async (t) => {
     document.paths['/v1/groups'].post.requestBody.content['application/json'].schema.$ref,
     '#/components/schemas/ReligiousCommunityCreateRequest',
   );
-  assert.deepEqual(document.components.schemas.ReligiousCommunityCreateRequest.required, ['name', 'description']);
+  assert.deepEqual(document.components.schemas.ReligiousCommunityCreateRequest.required, ['tagIds', 'name', 'description']);
   const membersResponse = await fetch(`${base}/v1/groups/1/members`);
   assert.equal(membersResponse.status, 401);
   assert.equal((await membersResponse.json()).error.code, 'AUTH_REQUIRED');

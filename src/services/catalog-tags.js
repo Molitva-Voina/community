@@ -14,21 +14,24 @@ function tagFilter(tagId) {
 
 // Только запись зависит от Content. Поиск и чтение работают без сетевого вызова.
 async function groupTags(ids) {
-  if (ids === undefined) return {};
-  if (!Array.isArray(ids) || ids.length > 5 || !ids.every(validId) || new Set(ids).size !== ids.length)
-    v.fail('tagIds', 'Выберите до пяти разных тегов');
-  if (ids.length) {
-    const response = await requestJson(
-      new URL('/api/v1/library/tags', settings.contentBaseUrl),
-      {},
-      5000,
-      'Справочник тегов',
-    );
-    if (!Array.isArray(response?.data))
-      throw errors.unavailable('DEPENDENCY_UNAVAILABLE', 'Справочник тегов недоступен');
-    const known = new Set(response.data.map((tag) => tag.id));
-    if (ids.some((id) => !known.has(id))) v.fail('tagIds', 'Выберите теги из справочника');
-  }
+  if (
+    !Array.isArray(ids) ||
+    ids.length < 1 ||
+    ids.length > 5 ||
+    !ids.every(validId) ||
+    new Set(ids).size !== ids.length
+  )
+    v.fail('tagIds', 'Выберите от одного до пяти разных тегов');
+  const response = await requestJson(
+    new URL('/api/v1/library/tags', settings.contentBaseUrl),
+    {},
+    5000,
+    'Справочник тегов',
+  );
+  if (!Array.isArray(response?.data))
+    throw errors.unavailable('DEPENDENCY_UNAVAILABLE', 'Справочник тегов недоступен');
+  const known = new Set(response.data.map((tag) => tag.id));
+  if (ids.some((id) => !known.has(id))) v.fail('tagIds', 'Выберите теги из справочника');
   return { tagIds: ids };
 }
 

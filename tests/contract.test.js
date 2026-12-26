@@ -157,9 +157,10 @@ test('only the community owner can change its profile and images', () => {
 
   assert.match(groupsRoute, /groups\.updateGroup\(v\.id\(req\.params\.groupId, 'groupId'\), req\.auth, req\.body\)/);
   assert.match(groupsService, /async function updateGroup[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
-  assert.match(attachmentsService, /async function prepareGroupAsset[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
-  assert.match(attachmentsService, /async function confirmGroupAsset[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
-  assert.match(attachmentsService, /async function deleteGroupAsset[\s\S]*requireGroupOwner\(prisma, groupId, auth\)/);
+  assert.match(attachmentsService, /async function requireTaggedOwner[\s\S]*requireGroupOwner\(prisma, groupId, auth\)[\s\S]*group\.tagIds/);
+  assert.match(attachmentsService, /async function prepareGroupAsset[\s\S]*requireTaggedOwner\(groupId, auth\)/);
+  assert.match(attachmentsService, /async function confirmGroupAsset[\s\S]*requireTaggedOwner\(groupId, auth\)/);
+  assert.match(attachmentsService, /async function deleteGroupAsset[\s\S]*requireTaggedOwner\(groupId, auth\)/);
 });
 
 test('post comment visibility requires contextual ownership or content moderation permission', () => {

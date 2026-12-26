@@ -150,6 +150,7 @@ async function listAutomaticPrayerSchedules(groupId) {
       id: true,
       name: true,
       groupType: true,
+      tagIds: true,
       timezone: true,
       members: {
         where: { role: 'OWNER', status: 'ACTIVE' },
@@ -178,6 +179,7 @@ async function listAutomaticPrayerSchedules(groupId) {
         groupId: group.id,
         groupName: group.name,
         groupType: group.groupType,
+        tagIds: group.tagIds ?? [],
         ownerUserId: owner.userId,
         timezone: group.timezone ?? DEFAULT_TIMEZONE,
         windows: group.scheduleWindows,

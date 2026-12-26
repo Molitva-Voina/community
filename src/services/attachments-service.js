@@ -311,13 +311,19 @@ async function restoreGroupObjects(tx, groupId) {
   for (const post of posts) await restoreResourceObjects(tx, 'POST', post.id);
 }
 
+async function requireTaggedOwner(groupId, auth) {
+  const { group } = await requireGroupOwner(prisma, groupId, auth);
+  if (!group.tagIds?.length)
+    throw errors.unprocessable('TAG_IDS_INVALID', 'Сначала назначьте сообществу хотя бы один тег');
+}
+
 async function prepareGroupAsset(groupId, auth, kind, body) {
-  await requireGroupOwner(prisma, groupId, auth);
+  await requireTaggedOwner(groupId, auth);
   return createSession(auth.actorUserId, 'GROUP', groupId, uploadInput(body, `group-${kind}`));
 }
 
 async function confirmGroupAsset(groupId, auth, kind, body) {
-  await requireGroupOwner(prisma, groupId, auth);
+  await requireTaggedOwner(groupId, auth);
   const session = await loadAndClaim(sessionId(body), auth.actorUserId, 'GROUP', groupId, `group-${kind}`);
   const verified = await verifyAndPromote(session);
   return prisma.$transaction(async (tx) => {
@@ -344,7 +350,7 @@ async function confirmGroupAsset(groupId, auth, kind, body) {
 }
 
 async function deleteGroupAsset(groupId, auth, kind) {
-  await requireGroupOwner(prisma, groupId, auth);
+  await requireTaggedOwner(groupId, auth);
   const field = kind === 'avatar' ? 'avatarStoredObjectId' : 'coverStoredObjectId';
   const keyField = kind === 'avatar' ? 'avatarStorageKey' : 'coverStorageKey';
   const relation = kind === 'avatar' ? 'avatarStoredObject' : 'coverStoredObject';

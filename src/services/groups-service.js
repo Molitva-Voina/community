@@ -365,9 +365,14 @@ async function createCommunity(auth, body) {
 async function updateGroup(groupId, auth, body) {
   v.object(body);
   const { group } = await requireGroupOwner(prisma, groupId, auth);
-  const data = await groupTags(body.tagIds);
+  // A partial edit may omit tags only when this community is already tagged.
+  const data = body.tagIds === undefined && group.tagIds?.length ? {} : await groupTags(body.tagIds);
   if ('name' in body) data.name = moderateUserText(v.string(body.name, 'name', { min: 1, max: 100 }), 'name');
-  if ('description' in body) data.description = body.description === null ? null : moderateUserText(v.string(body.description, 'description', { min: 1, max: 5000 }), 'description');
+  if ('description' in body)
+    data.description =
+      body.description === null
+        ? null
+        : moderateUserText(v.string(body.description, 'description', { min: 1, max: 5000 }), 'description');
   if ('groupType' in body) data.groupType = v.enumValue(body.groupType, 'groupType', GROUP_TYPES);
   if ('allowComments' in body) data.allowComments = v.boolean(body.allowComments, 'allowComments');
   if ('timezone' in body) {

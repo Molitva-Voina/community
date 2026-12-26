@@ -316,7 +316,7 @@ for (const [method, path, summary] of endpointRows) {
     summary,
     ...((method === 'patch' && path === '/v1/groups/{groupId}') ||
     (method === 'post' && ['/v1/groups', '/v1/admin/groups'].includes(path))
-      ? { description: 'tagIds — до пяти разных числовых id из /api/v1/library/tags. Изменять теги может владелец.' }
+      ? { description: 'tagIds — от одного до пяти разных числовых id из /api/v1/library/tags. Изменять теги может владелец.' }
       : {}),
     operationId: `${method}_${path.replace(/[^a-zA-Z0-9]+/g, '_')}`,
     security: scheduleFeed
@@ -827,6 +827,9 @@ module.exports = {
           },
         ],
       },
+      RequiredCatalogTags: {
+        allOf: [{ $ref: '#/components/schemas/CatalogTagIds' }, { type: 'array', minItems: 1 }],
+      },
       CatalogTagIds: {
         type: 'array',
         uniqueItems: true,
@@ -848,7 +851,7 @@ module.exports = {
         type: 'object',
         required: ['tagIds'],
         additionalProperties: false,
-        properties: { tagIds: { $ref: '#/components/schemas/CatalogTagIds' } },
+        properties: { tagIds: { $ref: '#/components/schemas/RequiredCatalogTags' } },
       },
       MiracleTags: {
         type: 'object',
@@ -901,9 +904,9 @@ module.exports = {
       MiracleCreateRequest: {
         type: 'object',
         additionalProperties: false,
-        required: ['title', 'body'],
+        required: ['title', 'body', 'tagIds'],
         properties: {
-          tagIds: { $ref: '#/components/schemas/CatalogTagIds' },
+          tagIds: { $ref: '#/components/schemas/RequiredCatalogTags' },
           title: { type: 'string', minLength: 5, maxLength: 180 },
           body: { type: 'string', minLength: 30, maxLength: 10000 },
         },
@@ -916,9 +919,9 @@ module.exports = {
       MiracleImportRequest: {
         type: 'object',
         additionalProperties: false,
-        required: ['items'],
+        required: ['items', 'tagIds'],
         properties: {
-          tagIds: { $ref: '#/components/schemas/CatalogTagIds' },
+          tagIds: { $ref: '#/components/schemas/RequiredCatalogTags' },
           sourceFilename: { type: 'string', minLength: 1, maxLength: 255 },
           items: {
             type: 'array',
@@ -939,8 +942,9 @@ module.exports = {
       ChurchGroupCreateRequest: {
         type: 'object',
         additionalProperties: false,
-        required: ['ownerUserId', 'name', 'description', 'timezone'],
+        required: ['tagIds', 'ownerUserId', 'name', 'description', 'timezone'],
         properties: {
+          tagIds: { $ref: '#/components/schemas/RequiredCatalogTags' },
           ownerUserId: { type: 'string', pattern: '^[1-9][0-9]*$' },
           name: { type: 'string', minLength: 1, maxLength: 100 },
           description: { type: 'string', minLength: 1, maxLength: 5000 },
@@ -951,8 +955,9 @@ module.exports = {
       ReligiousCommunityCreateRequest: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'description'],
+        required: ['tagIds', 'name', 'description'],
         properties: {
+          tagIds: { $ref: '#/components/schemas/RequiredCatalogTags' },
           name: { type: 'string', minLength: 1, maxLength: 100 },
           description: { type: 'string', minLength: 1, maxLength: 5000 },
           groupType: {
@@ -973,6 +978,7 @@ module.exports = {
         type: 'object',
         additionalProperties: false,
         properties: {
+          tagIds: { $ref: '#/components/schemas/RequiredCatalogTags' },
           name: { type: 'string', minLength: 1, maxLength: 100 },
           description: { type: 'string', minLength: 1, maxLength: 5000 },
           groupType: { enum: ['PUBLIC', 'INVITE_ONLY'] },

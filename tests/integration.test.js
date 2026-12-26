@@ -7,6 +7,15 @@ const path = require('node:path');
 
 const enabled = process.env.RUN_INTEGRATION_TESTS === 'true';
 
+test.beforeEach((t) => {
+  const request = global.fetch;
+  t.mock.method(global, 'fetch', async (url, options) => {
+    if (new URL(url).pathname === '/api/v1/library/tags')
+      return global.Response.json({ data: [1, 2, 3, 4, 5, 21].map((id) => ({ id })) });
+    return request(url, options);
+  });
+});
+
 test(
   'only the owner delegates weekly schedules and switching off preserves the published windows',
   { skip: !enabled },
@@ -17,6 +26,7 @@ test(
     const owner = { actorUserId: 900000000301n, accountStatus: 'ACTIVE', permissions: new Set(), roles: new Set() };
     const editor = { ...owner, actorUserId: 900000000302n };
     const group = await groups.createGroup(owner.actorUserId, {
+      tagIds: [1],
       name: 'Проверка расписания',
       description: 'Еженедельная молитва прихода',
       groupType: 'PUBLIC',
@@ -67,6 +77,7 @@ test('group -> member -> post -> comment transaction flow', { skip: !enabled }, 
     accountStatus: 'ACTIVE',
   };
   const group = await groups.createGroup(owner, {
+    tagIds: [1],
     name: `integration-${Date.now()}`,
     description: 'Интеграционная публичная группа',
     groupType: 'PUBLIC',
@@ -150,11 +161,13 @@ test('guest SQL visibility, DTO allowlist and ordered Identity inbox flow', { sk
   const owner = 900000000101n;
   const auth = { actorUserId: owner, roles: new Set(), permissions: new Set(), accountStatus: 'ACTIVE' };
   const publicGroup = await groups.createGroup(owner, {
+    tagIds: [1],
     name: `public-v2-${Date.now()}`,
     description: 'Публичная группа интеграционного теста',
     groupType: 'PUBLIC',
   });
   const privateGroup = await groups.createGroup(owner, {
+    tagIds: [1],
     name: `private-v2-${Date.now()}`,
     description: 'Закрытая группа интеграционного теста',
     groupType: 'INVITE_ONLY',
@@ -331,7 +344,11 @@ test(
       assert.equal(hasGroup(await groups.listPublicGroups({ tagId: '5' })), true);
       assert.equal(hasGroup(await groups.listMyGroups(member.actorUserId, { tagId: '5' })), true);
       assert.deepEqual((await groups.getGroup(group.id, null)).tagIds, [1, 2, 3, 4, 5]);
-      await groups.updateGroup(group.id, owner, { tagIds: [] });
+      await assert.rejects(groups.updateGroup(group.id, owner, { tagIds: [] }), { code: 'VALIDATION_FAILED' });
+      await groups.updateGroup(group.id, owner, { name: 'Группа с тегами' });
+      await db.group.update({ where: { id: group.id }, data: { tagIds: [] } });
+      await assert.rejects(groups.updateGroup(group.id, owner, { name: 'Нет тегов' }), { code: 'VALIDATION_FAILED' });
+      await groups.updateGroup(group.id, owner, { tagIds: [1] });
       assert.equal(hasGroup(await groups.listPublicGroups({ tagId: '5' })), false);
     } finally {
       await db.group.delete({ where: { id: group.id } });
@@ -353,6 +370,7 @@ test(
     const editor = actor(900000000402n);
     const author = actor(900000000403n);
     const group = await groups.createGroup(owner.actorUserId, {
+      tagIds: [1],
       name: 'Храм Покрова',
       description: 'Проверка делегирования полномочий',
       groupType: 'PUBLIC',
@@ -451,6 +469,10 @@ test(
       global.Response.json({ data: [1, 2, 3, 4, 5, 21].map((id) => ({ id })) }),
     );
     try {
+      await assert.rejects(service.create(author, { title, body }), { code: 'VALIDATION_FAILED' });
+      await assert.rejects(service.importPublished(editor, { items: [{ title, body }] }), {
+        code: 'VALIDATION_FAILED',
+      });
       const pending = await service.create(author, { title, body, tagIds: [1, 2, 3, 4, 5] });
       assert.equal(pending.status, 'PENDING');
       assert.deepEqual(pending.tagIds, [1, 2, 3, 4, 5]);
@@ -479,9 +501,10 @@ test(
       });
       await Promise.all([service.recordRead(story), service.recordRead(story)]);
       assert.deepEqual(await listed(), { id: pending.id, name: title, tagIds: [21], reads: 2 });
-      await service.updateTags(story, editor, { tagIds: [] });
+      await assert.rejects(service.updateTags(story, editor, { tagIds: [] }), { code: 'VALIDATION_FAILED' });
+      await service.updateTags(story, editor, { tagIds: [1] });
       assert.equal(await listed(), undefined);
-      assert.deepEqual((await service.getPublished(story)).tagIds, []);
+      assert.deepEqual((await service.getPublished(story)).tagIds, [1]);
       const imported = await service.importPublished(editor, {
         items: [{ title: title + ' сборник', body }],
         tagIds: [4],
