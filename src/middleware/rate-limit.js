@@ -7,6 +7,7 @@ const buckets = new Map();
 const GUEST_SESSION_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function classify(req) {
+  if (req.method === 'POST' && /^\/miracles\/\d+\/read\/?$/i.test(req.path)) return 'public-read';
   if (req.method === 'POST' && req.path === '/groups' && isActiveAuth(req.auth)) return 'community-create';
   if (req.method === 'POST' && /\/comments$/.test(req.path) && isActiveAuth(req.auth)) return 'comment';
   if (!['GET', 'HEAD'].includes(req.method)) return isActiveAuth(req.auth) ? 'write' : null;

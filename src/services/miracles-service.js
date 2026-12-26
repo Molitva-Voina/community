@@ -6,6 +6,8 @@ const { page, result } = require('../utils/pagination');
 const identityClient = require('../integrations/identity-client');
 const { loadProfileMap, neutralProfile } = require('./public-content-policy');
 
+const { groupTags: catalogTags, tagFilter } = require('./catalog-tags');
+
 const trustedAccountKinds = new Set(['CLERGY', 'CHURCH']);
 
 function isTrustedAuthor(author) {
@@ -18,7 +20,7 @@ function exact(body, allowed) {
 
 function normalizeCreate(body) {
   v.object(body);
-  exact(body, new Set(['title', 'body']));
+  exact(body, new Set(['title', 'body', 'tagIds']));
   return {
     title: moderateUserText(v.string(body.title, 'title', { min: 5, max: 180 }), 'title'),
     body: moderateUserText(v.string(body.body, 'body', { min: 30, max: 10000 }), 'body'),
@@ -27,7 +29,7 @@ function normalizeCreate(body) {
 
 function normalizeImport(body) {
   v.object(body);
-  exact(body, new Set(['sourceFilename', 'items']));
+  exact(body, new Set(['sourceFilename', 'items', 'tagIds']));
   const sourceFilename =
     body.sourceFilename == null ? null : v.string(body.sourceFilename, 'sourceFilename', { min: 1, max: 255 });
   if (!Array.isArray(body.items) || !body.items.length || body.items.length > 500) {
@@ -68,14 +70,15 @@ function publicDto(row, profiles = new Map()) {
   return {
     id: String(row.id),
     title: row.title,
+    tagIds: row.tagIds ?? [],
     body: row.body,
     status: row.status,
     trustedAuthor: row.trustedAuthor,
     publishedByPlatform: Boolean(row.publishedByPlatform),
     authorAccountKind: row.authorAccountKind ?? null,
     author: row.publishedByPlatform
-      ? { id: String(row.authorUserId), displayName: 'Молитва Воина', avatarUrl: null }
-      : profiles.get(String(row.authorUserId)) ?? neutralProfile(row.authorUserId),
+      ? { id: String(row.authorUserId), displayName: 'Молитва воина Христова', avatarUrl: null }
+      : (profiles.get(String(row.authorUserId)) ?? neutralProfile(row.authorUserId)),
     publishedAt: row.publishedAt,
     createdAt: row.createdAt,
   };
@@ -90,12 +93,12 @@ function privateDto(row, profiles = new Map()) {
 }
 
 async function profilesFor(rows) {
-  return loadProfileMap(rows.map((row) => row.authorUserId));
+  return loadProfileMap(rows.filter((row) => !row.publishedByPlatform).map((row) => row.authorUserId));
 }
 
 async function listPublic(query) {
   const paging = page(query);
-  const where = { status: 'PUBLISHED' };
+  const where = { status: 'PUBLISHED', ...tagFilter(query.tagId) };
   if (query.q) {
     const q = v.string(query.q, 'q', { min: 1, max: 150 });
     const contains = { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' };
@@ -110,6 +113,68 @@ async function listPublic(query) {
   const paged = result(rows, paging.limit);
   const profiles = await profilesFor(paged.items);
   return { ...paged, items: paged.items.map((row) => publicDto(row, profiles)) };
+}
+
+// Only the fields used for discovery. Do not fetch full stories or author profiles on the home page.
+async function listCards(query) {
+  const paging = page(query);
+  const rows = await prisma.miracle.findMany({
+    where: { status: 'PUBLISHED', ...tagFilter(query.tagId) },
+    select: { id: true, title: true, tagIds: true, createdAt: true },
+    orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+    take: paging.take,
+    ...(paging.cursor ? { cursor: { id: paging.cursor.id }, skip: 1 } : {}),
+  });
+  const paged = result(rows, paging.limit);
+  const start = new Date();
+  start.setUTCHours(0, 0, 0, 0);
+  start.setUTCDate(start.getUTCDate() - 29);
+  const counts = await prisma.miracleDailyRead.groupBy({
+    by: ['miracleId'],
+    where: { miracleId: { in: paged.items.map((row) => row.id) }, day: { gte: start } },
+    _sum: { reads: true },
+  });
+  const reads = new Map(counts.map((row) => [row.miracleId, row._sum.reads]));
+  return {
+    ...paged,
+    items: paged.items.map((row) => ({
+      id: String(row.id),
+      name: row.title,
+      tagIds: row.tagIds,
+      reads: reads.get(row.id) ?? 0,
+    })),
+  };
+}
+
+async function getPublished(miracleId) {
+  const row = await prisma.miracle.findFirst({ where: { id: miracleId, status: 'PUBLISHED' } });
+  if (!row) throw errors.notFound('MIRACLE_NOT_FOUND', 'Свидетельство о чуде не найдено');
+  return publicDto(row, await profilesFor([row]));
+}
+
+async function recordRead(miracleId) {
+  const count = await prisma.$executeRaw`
+    INSERT INTO community.miracle_daily_reads (miracle_id, day)
+    SELECT id, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date FROM community.miracles
+    WHERE id = ${miracleId} AND status = 'published'
+    ON CONFLICT (miracle_id, day) DO UPDATE SET reads = community.miracle_daily_reads.reads + 1
+  `;
+  if (!count) throw errors.notFound('MIRACLE_NOT_FOUND', 'Свидетельство о чуде не найдено');
+  return { recorded: true };
+}
+
+async function updateTags(miracleId, auth, body) {
+  assertModerator(auth);
+  v.object(body);
+  exact(body, new Set(['tagIds']));
+  if (body.tagIds === undefined) v.fail('tagIds', 'Укажите теги');
+  const data = await catalogTags(body.tagIds);
+  const changed = await prisma.miracle.updateMany({
+    where: { id: miracleId, status: { in: ['PENDING', 'PUBLISHED'] } },
+    data,
+  });
+  if (!changed.count) throw errors.notFound('MIRACLE_NOT_FOUND', 'Свидетельство о чуде не найдено');
+  return { id: String(miracleId), tagIds: data.tagIds };
 }
 
 async function listMine(auth, query) {
@@ -127,6 +192,7 @@ async function listMine(auth, query) {
 
 async function create(auth, body) {
   const input = normalizeCreate(body);
+  Object.assign(input, await catalogTags(body.tagIds));
   const author = await identityClient.verifyUserAvailability(auth.actorUserId);
   const trustedAuthor = isTrustedAuthor(author);
   const row = await prisma.$transaction(async (tx) => {
@@ -215,6 +281,7 @@ async function review(miracleId, auth, approved, rawReason) {
 async function importPublished(auth, body) {
   assertModerator(auth);
   const input = normalizeImport(body);
+  const tags = await catalogTags(body.tagIds);
   const now = new Date();
   return prisma.$transaction(async (tx) => {
     let imported = 0;
@@ -232,6 +299,7 @@ async function importPublished(auth, body) {
         data: {
           authorUserId: auth.actorUserId,
           ...item,
+          ...tags,
           status: 'PUBLISHED',
           trustedAuthor: false,
           publishedByPlatform: true,
@@ -288,6 +356,10 @@ async function remove(miracleId, auth, rawReason) {
 
 module.exports = {
   listPublic,
+  listCards,
+  getPublished,
+  recordRead,
+  updateTags,
   listMine,
   create,
   listModeration,

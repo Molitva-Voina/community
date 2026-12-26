@@ -16,6 +16,10 @@ const endpointRows = [
   ['get', '/v1/admin/prayer-requests/moderation', 'Общая очередь модерации молитвенных прошений'],
   ['get', '/v1/prayer-requests/my', 'Мои молитвенные прошения'],
   ['get', '/v1/miracles', 'Опубликованные свидетельства о чудесах'],
+  ['get', '/v1/miracles/cards', 'Карточки опубликованных чудес и число открытий за 30 дней'],
+  ['get', '/v1/miracles/{miracleId}', 'Прочитать опубликованную историю'],
+  ['post', '/v1/miracles/{miracleId}/read', 'Учесть открытие опубликованного чуда'],
+  ['patch', '/v1/admin/miracles/{miracleId}/tags', 'Изменить теги чуда при модерации или после публикации'],
   ['get', '/v1/miracles/my', 'Мои свидетельства о чудесах'],
   ['post', '/v1/miracles', 'Опубликовать свидетельство о чуде'],
   ['delete', '/v1/miracles/{miracleId}', 'Удалить своё свидетельство о чуде'],
@@ -180,6 +184,9 @@ const optionalAuthOperations = new Set([
   'get /v1/groups',
   'get /v1/prayer-request-topics',
   'get /v1/miracles',
+  'get /v1/miracles/cards',
+  'get /v1/miracles/{miracleId}',
+  'post /v1/miracles/{miracleId}/read',
   'get /v1/groups/{groupId}/prayer-requests',
   'get /v1/groups/{groupId}',
   'get /v1/groups/{groupId}/schedule',
@@ -220,6 +227,10 @@ const responseItemSchemas = new Map([
   ['patch /v1/groups/{groupId}/members/{userId}/permissions', ['MemberPermissions', false]],
   ['post /v1/groups/{groupId}/prayer-requests/{requestId}/close', ['PrayerRequestPrivate', false]],
   ['get /v1/miracles', ['MiraclePublic', true]],
+  ['get /v1/miracles/cards', ['MiracleCard', true]],
+  ['get /v1/miracles/{miracleId}', ['MiraclePublic', false]],
+  ['post /v1/miracles/{miracleId}/read', ['MiracleRead', false]],
+  ['patch /v1/admin/miracles/{miracleId}/tags', ['MiracleTags', false]],
   ['get /v1/miracles/my', ['MiraclePrivate', true]],
   ['post /v1/miracles', ['MiraclePrivate', false]],
   ['get /v1/admin/miracles/moderation', ['MiraclePrivate', true]],
@@ -246,6 +257,7 @@ const requestItemSchemas = new Map([
   ['post /v1/groups/{groupId}/prayer-requests/{requestId}/approve', 'PrayerRequestReviewRequest'],
   ['post /v1/groups/{groupId}/prayer-requests/{requestId}/reject', 'PrayerRequestReviewRequest'],
   ['post /v1/miracles', 'MiracleCreateRequest'],
+  ['patch /v1/admin/miracles/{miracleId}/tags', 'MiracleTagsRequest'],
   ['post /v1/admin/miracles/import', 'MiracleImportRequest'],
   ['post /v1/admin/miracles/{miracleId}/approve', 'MiracleReviewRequest'],
   ['post /v1/admin/miracles/{miracleId}/reject', 'MiracleReviewRequest'],
@@ -295,7 +307,7 @@ for (const [method, path, summary] of endpointRows) {
       { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
       { name: 'cursor', in: 'query', schema: { type: 'string' } },
     );
-  if (method === 'get' && ['/v1/groups', '/v1/groups/my'].includes(path))
+  if (method === 'get' && ['/v1/groups', '/v1/groups/my', '/v1/miracles', '/v1/miracles/cards'].includes(path))
     parameters.push({ name: 'tagId', in: 'query', schema: { type: 'integer', minimum: 1 } });
   if (method === 'get' && path === '/v1/groups')
     parameters.push({ name: 'activity', in: 'query', schema: { type: 'string', enum: ['30d'] } });
@@ -815,6 +827,34 @@ module.exports = {
           },
         ],
       },
+      CatalogTagIds: {
+        type: 'array',
+        uniqueItems: true,
+        maxItems: 5,
+        items: { type: 'integer', minimum: 1, maximum: 2147483647 },
+      },
+      MiracleCard: {
+        type: 'object',
+        required: ['id', 'name', 'tagIds', 'reads'],
+        properties: {
+          id: { type: 'string' },
+          name: { type: 'string' },
+          tagIds: { $ref: '#/components/schemas/CatalogTagIds' },
+          reads: { type: 'integer', minimum: 0 },
+        },
+      },
+      MiracleRead: { type: 'object', required: ['recorded'], properties: { recorded: { type: 'boolean' } } },
+      MiracleTagsRequest: {
+        type: 'object',
+        required: ['tagIds'],
+        additionalProperties: false,
+        properties: { tagIds: { $ref: '#/components/schemas/CatalogTagIds' } },
+      },
+      MiracleTags: {
+        type: 'object',
+        required: ['id', 'tagIds'],
+        properties: { id: { type: 'string' }, tagIds: { $ref: '#/components/schemas/CatalogTagIds' } },
+      },
       MiraclePublic: {
         type: 'object',
         additionalProperties: false,
@@ -832,6 +872,7 @@ module.exports = {
         ],
         properties: {
           id: { type: 'string', pattern: '^[1-9][0-9]*$' },
+          tagIds: { $ref: '#/components/schemas/CatalogTagIds' },
           title: { type: 'string', minLength: 5, maxLength: 180 },
           body: { type: 'string', minLength: 30, maxLength: 50000 },
           status: { enum: ['PENDING', 'PUBLISHED', 'REJECTED'], description: 'В публичной выдаче всегда PUBLISHED' },
@@ -862,6 +903,7 @@ module.exports = {
         additionalProperties: false,
         required: ['title', 'body'],
         properties: {
+          tagIds: { $ref: '#/components/schemas/CatalogTagIds' },
           title: { type: 'string', minLength: 5, maxLength: 180 },
           body: { type: 'string', minLength: 30, maxLength: 10000 },
         },
@@ -876,6 +918,7 @@ module.exports = {
         additionalProperties: false,
         required: ['items'],
         properties: {
+          tagIds: { $ref: '#/components/schemas/CatalogTagIds' },
           sourceFilename: { type: 'string', minLength: 1, maxLength: 255 },
           items: {
             type: 'array',
@@ -1065,7 +1108,15 @@ module.exports = {
       PublicMember: {
         type: 'object',
         additionalProperties: false,
-        required: ['user', 'role', 'canPublish', 'canCreatePrayer', 'canEditSchedule', 'canManageSettings', 'canFulfillPrayerRequests'],
+        required: [
+          'user',
+          'role',
+          'canPublish',
+          'canCreatePrayer',
+          'canEditSchedule',
+          'canManageSettings',
+          'canFulfillPrayerRequests',
+        ],
         properties: {
           user: { $ref: '#/components/schemas/PublicProfile' },
           role: { enum: ['OWNER', 'MODERATOR', 'MEMBER'] },

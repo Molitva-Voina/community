@@ -23,6 +23,28 @@ router.get(
     ok(res, req, data.items, { nextCursor: data.nextCursor });
   }),
 );
+router.get(
+  '/miracles/cards',
+  asyncHandler(async (req, res) => {
+    const data = await miracles.listCards(req.query);
+    ok(res, req, data.items, { nextCursor: data.nextCursor });
+  }),
+);
+router.get(
+  '/miracles/:miracleId',
+  asyncHandler(async (req, res) => ok(res, req, await miracles.getPublished(v.id(req.params.miracleId, 'miracleId')))),
+);
+router.post(
+  '/miracles/:miracleId/read',
+  asyncHandler(async (req, res) => ok(res, req, await miracles.recordRead(v.id(req.params.miracleId, 'miracleId')))),
+);
+router.patch(
+  '/admin/miracles/:miracleId/tags',
+  authenticate,
+  asyncHandler(async (req, res) =>
+    ok(res, req, await miracles.updateTags(v.id(req.params.miracleId, 'miracleId'), req.auth, req.body)),
+  ),
+);
 router.post(
   '/miracles',
   authenticate,

@@ -432,3 +432,69 @@ test(
     }
   },
 );
+
+test(
+  'miracles use catalog tags, moderator rights, public cards and anonymous 30-day totals',
+  { skip: !enabled },
+  async (t) => {
+    const db = require('../src/config/prisma');
+    const service = require('../src/services/miracles-service');
+    const id = 900000000601n;
+    const author = { actorUserId: id, accountStatus: 'ACTIVE', permissions: new Set() };
+    const editor = { ...author, actorUserId: id + 1n, permissions: new Set(['community.content.moderate']) };
+    const title = 'История проверки ' + Date.now();
+    const body = 'Здесь хранится текст опубликованного свидетельства.';
+    const identity = require('../src/integrations/identity-client');
+    t.mock.method(identity, 'resolvePublicProfiles', async () => []);
+    t.mock.method(identity, 'verifyUserAvailability', async () => ({ accountKind: 'LAYPERSON' }));
+    t.mock.method(global, 'fetch', async () =>
+      global.Response.json({ data: [1, 2, 3, 4, 5, 21].map((id) => ({ id })) }),
+    );
+    try {
+      const pending = await service.create(author, { title, body, tagIds: [1, 2, 3, 4, 5] });
+      assert.equal(pending.status, 'PENDING');
+      assert.deepEqual(pending.tagIds, [1, 2, 3, 4, 5]);
+      const story = BigInt(pending.id);
+      const listed = async () =>
+        (await service.listCards({ tagId: '21' })).items.find((card) => card.id === pending.id);
+      await assert.rejects(service.updateTags(story, author, { tagIds: [21] }), {
+        code: 'MIRACLE_MODERATION_REQUIRED',
+      });
+      for (const tagIds of [[1, 2, 3, 4, 5, 21], [1, 1], [66], ['1'], null, undefined]) {
+        await assert.rejects(service.updateTags(story, editor, { tagIds }), { code: 'VALIDATION_FAILED' });
+      }
+      await service.updateTags(story, editor, { tagIds: [21] });
+      assert.equal(await listed(), undefined);
+      await assert.rejects(service.getPublished(story), { code: 'MIRACLE_NOT_FOUND' });
+      await assert.rejects(service.recordRead(story), { code: 'MIRACLE_NOT_FOUND' });
+      await service.review(story, editor, true);
+      assert.deepEqual((await service.getPublished(story)).tagIds, [21]);
+      assert.deepEqual(
+        (await service.listPublic({ q: title, tagId: '21' })).items.map((m) => m.id),
+        [pending.id],
+      );
+      assert.equal((await service.listPublic({ q: title, tagId: '3' })).items.length, 0);
+      await db.miracleDailyRead.create({
+        data: { miracleId: story, day: new Date(Date.now() - 31 * 86400000), reads: 100 },
+      });
+      await Promise.all([service.recordRead(story), service.recordRead(story)]);
+      assert.deepEqual(await listed(), { id: pending.id, name: title, tagIds: [21], reads: 2 });
+      await service.updateTags(story, editor, { tagIds: [] });
+      assert.equal(await listed(), undefined);
+      assert.deepEqual((await service.getPublished(story)).tagIds, []);
+      const imported = await service.importPublished(editor, {
+        items: [{ title: title + ' сборник', body }],
+        tagIds: [4],
+      });
+      assert.equal(imported.imported, 1);
+      const items = (await service.listPublic({ q: title, tagId: '4' })).items;
+      assert.equal(items.length, 1);
+      assert.equal(items[0].author.displayName, 'Молитва воина Христова');
+      await service.remove(story, author);
+      assert.equal(await db.miracleDailyRead.count({ where: { miracleId: story } }), 0);
+    } finally {
+      await db.miracle.deleteMany({ where: { title: { startsWith: title } } });
+      await db.$disconnect();
+    }
+  },
+);
